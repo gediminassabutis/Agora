@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora: from households to GDP</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23257de0'/><path d='M6 24 L12 16 L18 20 L26 8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  </head>
+  <body class="viz-root">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Agora</h1>
+        <p>An economy built from 1,000 households, 60 firms, a bank, a government and a central bank. Every macro number below is added up from their individual decisions.</p>
+      </div>
+      <div class="transport">
+        <button id="play" class="primary">▶ Run</button>
+        <button id="step" title="Advance one month">+1 month</button>
+        <button id="step-year" title="Advance twelve months">+1 year</button>
+        <label class="inline">Speed
+          <select id="speed">
+            <option value="1">1 month/tick</option>
+            <option value="3" selected>3 months/tick</option>
+            <option value="12">1 year/tick</option>
+          </select>
+        </label>
+        <label class="inline">Seed <input id="seed" type="number" value="42" min="1" step="1" /></label>
+        <button id="reset">Reset</button>
+        <button id="download" title="Download every monthly indicator as a table">Download data (CSV)</button>
+        <span id="clock" class="clock">Year 0, month 0</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="controls">
+        <section>
+          <h2>Fiscal policy</h2>
+          <div id="fiscal"></div>
+        </section>
+        <section>
+          <h2>Monetary policy</h2>
+          <label class="toggle"><input type="checkbox" id="taylor" checked /> Central bank follows a Taylor rule</label>
+          <div id="monetary"></div>
+        </section>
+        <section>
+          <h2>Markets &amp; banks</h2>
+          <div id="markets"></div>
+        </section>
+        <section>
+          <h2>Shocks</h2>
+          <div class="shocks">
+            <button data-shock="productivityBoom">Technology boom</button>
+            <button data-shock="supplyShock">Supply shock</button>
+            <button data-shock="helicopterMoney">Helicopter money</button>
+            <button data-shock="creditCrunch">Credit crunch</button>
+            <button data-shock="confidenceCrash">Confidence crash</button>
+            <button data-shock="confidenceRestore">Restore confidence</button>
+          </div>
+        </section>
+        <section>
+          <h2>What happened</h2>
+          <ol id="events" class="events"></ol>
+        </section>
+      </aside>
+
+      <div class="content">
+        <section class="kpis" id="kpis"></section>
+
+        <h2 class="section-title">Macro: what the whole economy does</h2>
+        <section class="grid" id="macro-charts"></section>
+
+        <h2 class="section-title">Micro: who is doing what</h2>
+        <section class="grid micro">
+          <figure class="card">
+            <figcaption><h3>Household wealth</h3><p>How cash savings are spread across the 1,000 households.</p></figcaption>
+            <div class="plot"><canvas id="wealth-hist"></canvas></div>
+          </figure>
+          <figure class="card">
+            <figcaption><h3>Lorenz curve of wealth</h3><p>The further below the diagonal, the more unequal.</p><div class="legend" id="lorenz-legend"></div></figcaption>
+            <div class="plot"><canvas id="lorenz"></canvas></div>
+          </figure>
+          <figure class="card">
+            <figcaption><h3>Firms: size vs. price</h3><p>Each dot is a firm. Hover for details.</p></figcaption>
+            <div class="plot"><canvas id="firm-scatter"></canvas></div>
+          </figure>
+          <figure class="card wide">
+            <figcaption><h3>Largest firms</h3><p>Top 10 employers right now.</p></figcaption>
+            <div class="table-wrap"><table id="firm-table"></table></div>
+          </figure>
+          <figure class="card wide">
+            <figcaption>
+              <h3>Meet some households</h3>
+              <p>A random sample. Follow them as the economy changes. <button id="resample" class="link">Pick others</button></p>
+            </figcaption>
+            <div class="table-wrap"><table id="household-table"></table></div>
+          </figure>
+        </section>
+
+        <details class="card explainer">
+          <summary><h2>How the model works</h2></summary>
+          <div class="explainer-body">
+            <p>Each simulated month runs these steps in order. Nothing is solved top-down: GDP, inflation and unemployment are measured afterwards from what the agents did.</p>
+            <ol>
+              <li><b>Central bank</b> sets the policy rate with a Taylor rule: higher when inflation is above target, lower when unemployment is above its natural rate. It can't go below zero.</li>
+              <li><b>Firms plan.</b> Each firm forecasts its sales from recent experience, decides how much labour it needs, adjusts its wage offer (more if it couldn't fill jobs, less if overstaffed, plus expected inflation and productivity growth) and borrows from the bank if it can't cover the wage bill.</li>
+              <li><b>Labour market.</b> Firms lay off surplus workers. Unemployed households apply to a few firms and take the best offer above their reservation wage, which falls the longer they are out of work. Some employed workers also look for better pay.</li>
+              <li><b>Production and pay.</b> Output is labour times productivity. Wages are taxed. The unemployed receive benefits.</li>
+              <li><b>Interest.</b> Firms pay interest on loans; households earn interest on savings; the government pays interest on its debt.</li>
+              <li><b>Goods market.</b> Each household spends part of its income and wealth (less when real interest rates are high or confidence is low), visiting a few firms and buying from the cheapest first. The government buys its share. Firms buy investment goods from each other, more when busy and when borrowing is cheap. Investment raises their productivity.</li>
+              <li><b>Firms close the books.</b> They pay corporate tax, repay loans and pay dividends to owners. Prices are set as a markup over unit labour cost; the markup rises when goods sell out and falls when stock piles up, and competition pulls it back toward normal.</li>
+              <li><b>Exit and entry.</b> Insolvent firms go bankrupt: workers lose their jobs and the bank writes off the debt. Investors fund a new firm in its place.</li>
+            </ol>
+            <p>All money moves between agents through a single payment function, so the books always balance: the sum of every account stays exactly constant. Government debt is the counterpart of private savings.</p>
+          </div>
+        </details>
+      </div>
+    </main>
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>

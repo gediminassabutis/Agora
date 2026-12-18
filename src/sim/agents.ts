@@ -1,0 +1,95 @@
+/**
+ * Agent state. All money lives in `cash` fields and only ever moves between
+ * agents through `Economy.pay`, so the sum of every cash balance in the
+ * economy is constant: a stock-flow consistency check the tests enforce.
+ */
+
+export interface Household {
+  id: number;
+  cash: number;
+  /** Labour efficiency: output and wage scale with it. */
+  skill: number;
+  /** Share of all firm and bank profits paid to this household. */
+  ownership: number;
+  employer: number | null;
+  /** Wage last received (per month, gross). */
+  wage: number;
+  monthsUnemployed: number;
+  /** Smoothed disposable income, drives consumption. */
+  expectedIncome: number;
+  /** Disposable income received this month. */
+  income: number;
+  /** Nominal spending this month. */
+  consumption: number;
+  /** Firm this household bought from most recently (habit). */
+  lastSupplier: number | null;
+}
+
+export interface Firm {
+  id: number;
+  /** Unique counter: replaces the id-slot on entry so the UI can tell firms apart. */
+  generation: number;
+  cash: number;
+  loan: number;
+  price: number;
+  /** Price over unit labour cost, minus one. Adjusted by how well goods sell. */
+  markup: number;
+  /** Wage paid per efficiency unit of labour per month. */
+  wageOffer: number;
+  productivity: number;
+  inventory: number;
+  workers: number[];
+  /** Efficiency units of labour employed. */
+  labour: number;
+  /** Efficiency units the firm wants. */
+  desiredLabour: number;
+  expectedSales: number;
+  /** Units sold this month. */
+  sales: number;
+  revenue: number;
+  output: number;
+  wageBill: number;
+  /** Spent this month on investment goods (bought from other firms). */
+  investment: number;
+  profit: number;
+  /** Vacancies (efficiency units) left unfilled last month. */
+  unfilled: number;
+  age: number;
+  /** Months in a row with no workers. */
+  idleMonths: number;
+}
+
+export interface Bank {
+  cash: number;
+  /** Sum of outstanding firm loans (the bank's claim on firms). */
+  loanBook: number;
+  /** Loan losses this month. */
+  writeOffs: number;
+  profit: number;
+}
+
+export interface Government {
+  /** Negative cash = government debt. */
+  cash: number;
+  taxes: number;
+  benefits: number;
+  purchases: number;
+  interest: number;
+}
+
+export interface CentralBank {
+  /** Annual policy rate. */
+  rate: number;
+}
+
+export function householdWealth(h: Household): number {
+  return h.cash;
+}
+
+export function firmNetWorth(f: Firm): number {
+  return f.cash - f.loan + f.inventory * f.price;
+}
+
+export function bankEquity(b: Bank): number {
+  return b.cash + b.loanBook;
+}

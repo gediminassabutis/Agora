@@ -1,0 +1,869 @@
+import {
+  bankEquity,
+  type Bank,
+  type CentralBank,
+  type Firm,
+  type Government,
+  type Household,
+} from "./agents.ts";
+import type { PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
+import { Rng } from "./rng.ts";
+import { gini, mean, topShare } from "./stats.ts";
+
+/** One month of aggregate (macro) indicators, all derived from agent states. */
+export interface MacroSnapshot {
+  month: number;
+  /** Units produced this month. */
+  realGdp: number;
+  /** Nominal value of final sales this month. */
+  nominalGdp: number;
+  /** Sales-weighted average price. */
+  priceLevel: number;
+  /** Year-on-year change in the price level. */
+  inflation: number;
+  unemployment: number;
+  /** Annual policy rate. */
+  policyRate: number;
+  /** Average monthly wage of employed workers. */
+  avgWage: number;
+  realWage: number;
+  /** Nominal household consumption. */
+  consumption: number;
+  govPurchases: number;
+  investment: number;
+  /** Government debt / annualised nominal GDP. */
+  debtToGdp: number;
+  /** Monthly deficit / monthly nominal GDP. */
+  deficitToGdp: number;
+  wealthGini: number;
+  incomeGini: number;
+  /** Share of household wealth held by the richest 10%. */
+  top10WealthShare: number;
+  bankruptcies: number;
+  firmLoans: number;
+  bankEquity: number;
+  /** Wages / nominal GDP. */
+  laborShare: number;
+  vacancies: number;
+  inventories: number;
+  /** Productivity-adjusted output vs. trend potential (1 = at potential). */
+  outputGap: number;
+  avgMarkup: number;
+}
+
+export type ShockKind =
+  | "productivityBoom"
+  | "supplyShock"
+  | "helicopterMoney"
+  | "creditCrunch"
+  | "confidenceCrash"
+  | "confidenceRestore";
+
+export interface EventLogEntry {
+  month: number;
+  text: string;
+}
+
+export class Economy {
+  readonly structural: StructuralConfig;
+  policy: PolicyConfig;
+  readonly rng: Rng;
+
+  month = 0;
+  households: Household[] = [];
+  firms: Firm[] = [];
+  bank: Bank;
+  government: Government;
+  centralBank: CentralBank;
+
+  history: MacroSnapshot[] = [];
+  events: EventLogEntry[] = [];
+
+  private firmGeneration = 0;
+  private bankruptciesThisMonth = 0;
+  /** Monthly expected inflation, partially anchored to the target. */
+  private expectedInflation: number;
+  /** Credibility of the inflation target (0..1). */
+  private readonly credibility = 0.6;
+  private readonly totalSkill: number;
+  private trendProductivity: number;
+  private initialCashTotal = 0;
+
+  constructor(config: SimConfig) {
+    this.structural = { ...config.structural };
+    this.policy = { ...config.policy };
+    this.rng = new Rng(this.structural.seed);
+    this.expectedInflation = this.policy.inflationTarget / 12;
+    this.trendProductivity = this.structural.initialProductivity;
+    this.bank = { cash: 0, loanBook: 0, writeOffs: 0, profit: 0 };
+    this.government = { cash: 0, taxes: 0, benefits: 0, purchases: 0, interest: 0 };
+    this.centralBank = { rate: this.policy.neutralRate + this.policy.inflationTarget };
+
+    this.createAgents();
+    this.totalSkill = this.households.reduce((s, h) => s + h.skill, 0);
+    this.initialCashTotal = this.totalCash();
+    this.history.push(this.snapshot(0, 0, 0, 0, 0, 0));
+
+    if (this.structural.burnInMonths > 0) {
+      for (let i = 0; i < this.structural.burnInMonths; i++) this.step();
+      // Keep the last year (needed for year-on-year inflation), renumbered so month 0 is "now".
+      const offset = this.month;
+      this.history = this.history.slice(-13).map((s) => ({ ...s, month: s.month - offset }));
+      this.month = 0;
+      this.events = [];
+    }
+  }
+
+  // ---------------------------------------------------------------- setup
+
+  private createAgents(): void {
+    const s = this.structural;
+    const r = this.rng;
+    let ownershipTotal = 0;
+    for (let i = 0; i < s.households; i++) {
+      const own = r.lognormal(1, s.ownershipSigma);
+      ownershipTotal += own;
+      this.households.push({
+        id: i,
+        cash: s.initialHouseholdCash * r.lognormal(1, 0.5),
+        skill: r.lognormal(1, s.skillSigma),
+        ownership: own,
+        employer: null,
+        wage: s.initialWage,
+        monthsUnemployed: 0,
+        expectedIncome: s.initialWage * 0.75,
+        income: 0,
+        consumption: 0,
+        lastSupplier: null,
+      });
+    }
+    for (const h of this.households) h.ownership /= ownershipTotal;
+
+    for (let i = 0; i < s.firms; i++) this.firms.push(this.newFirm(i, s.initialFirmCash));
+
+    // Start near full employment: deal workers out round-robin, leaving ~5% unemployed.
+    const order = r.shuffle(this.households.map((h) => h.id));
+    const employedCount = Math.round(order.length * 0.95);
+    for (let k = 0; k < employedCount; k++) {
+      const h = this.households[order[k]];
+      this.hire(this.firms[k % this.firms.length], h);
+    }
+    for (const f of this.firms) {
+      f.expectedSales = f.labour * f.productivity;
+      f.desiredLabour = f.labour;
+      f.inventory = f.expectedSales * s.inventoryTarget;
+    }
+
+    this.bank.cash = 0.1 * s.firms * s.initialFirmCash * 2;
+    // The government's starting debt is the counterpart of everyone's initial cash.
+    this.government.cash = -(
+      this.households.reduce((a, h) => a + h.cash, 0) +
+      this.firms.reduce((a, f) => a + f.cash, 0) +
+      this.bank.cash
+    );
+  }
+
+  private newFirm(id: number, cash: number): Firm {
+    const s = this.structural;
+    const avg = this.firms.length > 0 ? this.averages() : null;
+    return {
+      id,
+      generation: this.firmGeneration++,
+      cash,
+      loan: 0,
+      price: avg ? avg.price : s.initialPrice,
+      markup: avg ? avg.markup : s.initialPrice / (s.initialWage / s.initialProductivity) - 1,
+      wageOffer: avg ? avg.wage : s.initialWage,
+      productivity: (avg ? avg.productivity : s.initialProductivity) * this.rng.uniform(0.95, 1.05),
+      inventory: 0,
+      workers: [],
+      labour: 0,
+      desiredLabour: 0,
+      expectedSales: avg ? avg.sales * 0.5 : 0,
+      sales: 0,
+      revenue: 0,
+      output: 0,
+      wageBill: 0,
+      investment: 0,
+      profit: 0,
+      unfilled: 0,
+      age: 0,
+      idleMonths: 0,
+    };
+  }
+
+  private averages(): { price: number; markup: number; wage: number; productivity: number; sales: number } {
+    const live = this.firms;
+    return {
+      price: mean(live.map((f) => f.price)),
+      markup: mean(live.map((f) => f.markup)),
+      wage: mean(live.map((f) => f.wageOffer)),
+      productivity: mean(live.map((f) => f.productivity)),
+      sales: mean(live.map((f) => f.expectedSales)),
+    };
+  }
+
+  // ---------------------------------------------------------------- money
+
+  /** The only way money moves. Returns the amount actually paid (never overdraws households/firms). */
+  private pay(from: { cash: number }, to: { cash: number }, amount: number, allowOverdraft = false): number {
+    if (!(amount > 0)) return 0;
+    const paid = allowOverdraft ? amount : Math.min(amount, Math.max(0, from.cash));
+    from.cash -= paid;
+    to.cash += paid;
+    return paid;
+  }
+
+  totalCash(): number {
+    let t = this.bank.cash + this.government.cash;
+    for (const h of this.households) t += h.cash;
+    for (const f of this.firms) t += f.cash;
+    return t;
+  }
+
+  /** Should always be ~0: money is neither created nor destroyed outside `pay`. */
+  cashDrift(): number {
+    return this.totalCash() - this.initialCashTotal;
+  }
+
+  // ---------------------------------------------------------------- labour
+
+  private hire(f: Firm, h: Household): void {
+    h.employer = f.id;
+    h.monthsUnemployed = 0;
+    f.workers.push(h.id);
+    f.labour += h.skill;
+  }
+
+  private fire(f: Firm, h: Household): void {
+    const idx = f.workers.indexOf(h.id);
+    if (idx >= 0) f.workers.splice(idx, 1);
+    f.labour -= h.skill;
+    if (f.workers.length === 0) f.labour = 0;
+    h.employer = null;
+  }
+
+  // ---------------------------------------------------------------- step
+
+  step(): MacroSnapshot {
+    this.month++;
+    const s = this.structural;
+    const p = this.policy;
+    const prev = this.history[this.history.length - 1];
+    this.bankruptciesThisMonth = 0;
+    this.bank.writeOffs = 0;
+    this.bank.profit = 0;
+    const gov = this.government;
+    gov.taxes = gov.benefits = gov.purchases = gov.interest = 0;
+    for (const h of this.households) {
+      h.income = 0;
+      h.consumption = 0;
+    }
+
+    this.setPolicyRate(prev);
+    this.updateExpectations();
+    const avgWagePrev = prev.avgWage > 0 ? prev.avgWage : s.initialWage;
+
+    // 1. Firms plan production and wages, and secure financing.
+    for (const f of this.firms) this.planFirm(f);
+
+    // 2. Labour market.
+    this.labourMarket(avgWagePrev);
+
+    // 3. Production and wages.
+    let wagesPaid = 0;
+    for (const f of this.firms) {
+      f.output = f.labour * f.productivity;
+      f.inventory = f.inventory * 0.98 + f.output;
+      f.wageBill = 0;
+      const unpaid: Household[] = [];
+      for (const id of f.workers) {
+        const h = this.households[id];
+        const gross = f.wageOffer * h.skill;
+        const paid = this.pay(f, h, gross);
+        if (paid < gross * 0.5) unpaid.push(h);
+        f.wageBill += paid;
+        wagesPaid += paid;
+        h.wage = paid;
+        h.income += paid;
+        const tax = this.pay(h, gov, paid * p.incomeTax);
+        gov.taxes += tax;
+        h.income -= tax;
+      }
+      // Workers the firm couldn't pay walk out.
+      for (const h of unpaid) this.fire(f, h);
+    }
+
+    // 4. Unemployment benefits.
+    const benefit = p.benefitReplacement * avgWagePrev;
+    for (const h of this.households) {
+      if (h.employer === null) {
+        this.pay(gov, h, benefit, true);
+        gov.benefits += benefit;
+        h.income += benefit;
+        h.monthsUnemployed++;
+      }
+    }
+
+    // 5. Interest flows.
+    this.interestFlows();
+
+    // 6. Goods market: households then government.
+    const { units: hhUnits, spent: hhSpent } = this.householdShopping(prev);
+    const { units: govUnits, spent: govSpent } = this.governmentPurchases(prev);
+    const invSpent = this.firmInvestment();
+    void hhUnits;
+    void govUnits;
+
+    // 7. Firm accounts, dividends, prices, exits.
+    const dividendPool = { cash: 0 };
+    for (const f of this.firms) this.closeFirmBooks(f, dividendPool);
+    this.bankDividends(dividendPool);
+    this.distributeDividends(dividendPool);
+    this.exitsAndEntries();
+
+    // 8. Technology.
+    const g = s.productivityGrowth;
+    this.trendProductivity *= 1 + this.trendGrowth();
+    for (const f of this.firms) {
+      const intensity = f.investment / Math.max(1, f.revenue);
+      f.productivity *= 1 + g + s.investmentEfficiency * Math.min(0.5, intensity) + this.rng.normal(0, 0.003);
+    }
+
+    // 9. Household expectations.
+    for (const h of this.households) h.expectedIncome = 0.8 * h.expectedIncome + 0.2 * h.income;
+
+    const snap = this.snapshot(this.month, wagesPaid, hhSpent, govSpent, invSpent, prev.priceLevel);
+    this.history.push(snap);
+    return snap;
+  }
+
+  /** Expected monthly productivity growth: exogenous plus normal investment-driven. */
+  trendGrowth(): number {
+    const s = this.structural;
+    return s.productivityGrowth + s.investmentEfficiency * s.investmentShare;
+  }
+
+  private setPolicyRate(prev: MacroSnapshot): void {
+    const p = this.policy;
+    if (!p.taylorRule) {
+      this.centralBank.rate = p.fixedRate;
+      return;
+    }
+    const pi = this.history.length > 12 ? prev.inflation : p.inflationTarget;
+    const target =
+      p.neutralRate +
+      pi +
+      (p.taylorInflationWeight - 1) * (pi - p.inflationTarget) -
+      p.taylorUnemploymentWeight * (prev.unemployment - p.naturalUnemployment);
+    // Smooth toward target; zero lower bound.
+    const next = 0.85 * this.centralBank.rate + 0.15 * target;
+    this.centralBank.rate = Math.max(0, Math.min(0.2, next));
+  }
+
+  private updateExpectations(): void {
+    const target = this.policy.inflationTarget / 12;
+    const h = this.history;
+    let recent = target;
+    if (h.length > 4) {
+      const a = h[h.length - 1].priceLevel;
+      const b = h[h.length - 4].priceLevel;
+      if (a > 0 && b > 0) recent = Math.pow(a / b, 1 / 3) - 1;
+    }
+    const anchored = this.credibility * target + (1 - this.credibility) * recent;
+    this.expectedInflation = 0.7 * this.expectedInflation + 0.3 * anchored;
+  }
+
+  private planFirm(f: Firm): void {
+    const s = this.structural;
+    const p = this.policy;
+    f.age++;
+    // Production target: expected sales plus an inventory buffer.
+    const targetOutput = Math.max(0, f.expectedSales * (1 + s.inventoryTarget) - f.inventory * 0.98);
+    // Adjust the workforce gradually toward the target rather than all at once.
+    const target = targetOutput / Math.max(1e-9, f.productivity);
+    f.desiredLabour = f.labour > 0 ? 0.7 * f.labour + 0.3 * target : target;
+
+    // Wage offer: drift with expected inflation and trend productivity, a
+    // Phillips-curve term for labour-market slack, and a firm-specific push
+    // when its own vacancies went unfilled.
+    const u = this.history[this.history.length - 1].unemployment;
+    const slack = (p.naturalUnemployment - u) * s.phillipsSlope;
+    let w = f.wageOffer * (1 + this.expectedInflation + this.trendGrowth() + slack);
+    const r = this.rng.next() * s.wageStep;
+    if (f.unfilled > Math.max(0.5, 0.1 * f.desiredLabour)) w *= 1 + r;
+    else if (f.labour > f.desiredLabour * 1.1) w *= 1 - r * 0.3;
+    f.wageOffer = Math.max(w, p.minimumWage);
+
+    // Financing: make sure next month's wage bill is covered.
+    const neededBill = f.desiredLabour * f.wageOffer;
+    const buffer = neededBill * 0.2;
+    if (f.cash < neededBill + buffer) {
+      const ask = neededBill + buffer - f.cash;
+      const granted = this.requestLoan(f, ask);
+      if (granted < ask) {
+        // Can't afford the whole plan: scale labour demand to what cash allows.
+        const affordable = Math.max(0, f.cash) / Math.max(1e-9, f.wageOffer * 1.05);
+        f.desiredLabour = Math.min(f.desiredLabour, affordable);
+      }
+    }
+  }
+
+  private requestLoan(f: Firm, amount: number): number {
+    const p = this.policy;
+    const monthlyRevenue = Math.max(f.revenue, f.expectedSales * f.price * 0.5);
+    const leverageRoom = Math.max(0, p.maxLeverage * monthlyRevenue - f.loan);
+    const equity = bankEquity(this.bank);
+    const capitalRoom = Math.max(0, equity / p.capitalRequirement - this.bank.loanBook);
+    const granted = Math.min(amount, leverageRoom, capitalRoom);
+    if (granted <= 0) return 0;
+    // Bank can go into overdraft at the central bank (the government's account stands in for it).
+    this.pay(this.bank, f, granted, true);
+    f.loan += granted;
+    this.bank.loanBook += granted;
+    return granted;
+  }
+
+  private labourMarket(avgWage: number): void {
+    const s = this.structural;
+    const p = this.policy;
+    const r = this.rng;
+
+    // Natural churn and layoffs.
+    for (const f of this.firms) {
+      for (const id of [...f.workers]) {
+        if (r.chance(s.separationRate)) this.fire(f, this.households[id]);
+      }
+      if (f.labour > f.desiredLabour * 1.05 && f.workers.length > 0) {
+        const shuffled = r.shuffle([...f.workers]);
+        let quota = Math.max(1, Math.ceil(f.workers.length * s.maxLayoffShare));
+        for (const id of shuffled) {
+          if (f.labour <= f.desiredLabour * 1.05 || quota-- <= 0) break;
+          this.fire(f, this.households[id]);
+        }
+      }
+    }
+
+    const vacancy = (f: Firm) => f.desiredLabour - f.labour;
+    const hiring = this.firms.filter((f) => vacancy(f) > 0);
+    const benefit = p.benefitReplacement * avgWage;
+
+    // Job seekers: the unemployed plus a few employed workers looking around.
+    const seekers: Household[] = [];
+    for (const h of this.households) {
+      if (h.employer === null || r.chance(s.quitRate)) seekers.push(h);
+    }
+    r.shuffle(seekers);
+
+    for (const h of seekers) {
+      if (hiring.length === 0) break;
+      const current = h.employer !== null ? this.firms[h.employer] : null;
+      const reservation =
+        current !== null
+          ? current.wageOffer * h.skill * 1.05
+          : Math.max(benefit * 0.9, h.wage * Math.pow(0.97, h.monthsUnemployed));
+      let best: Firm | null = null;
+      for (let k = 0; k < s.jobApplications; k++) {
+        const f = r.pick(hiring);
+        if (vacancy(f) <= 0 || f === current) continue;
+        if (f.wageOffer * h.skill < reservation) continue;
+        if (best === null || f.wageOffer > best.wageOffer) best = f;
+      }
+      if (best) {
+        if (current) this.fire(current, h);
+        this.hire(best, h);
+      }
+    }
+
+    for (const f of this.firms) f.unfilled = Math.max(0, vacancy(f));
+  }
+
+  private interestFlows(): void {
+    const rate = this.centralBank.rate / 12;
+    const loanRate = rate + this.policy.loanSpread / 12;
+    const depositRate = Math.max(0, rate - 0.01 / 12);
+    const gov = this.government;
+    const bank = this.bank;
+
+    for (const f of this.firms) {
+      if (f.loan <= 0) continue;
+      const due = f.loan * loanRate;
+      const paid = this.pay(f, bank, due);
+      bank.profit += paid;
+      // Unpaid interest is capitalised onto the loan.
+      if (paid < due) {
+        f.loan += due - paid;
+        bank.loanBook += due - paid;
+      }
+    }
+    for (const h of this.households) {
+      if (h.cash > 0) {
+        const i = h.cash * depositRate;
+        this.pay(bank, h, i, true);
+        bank.profit -= i;
+        h.income += i;
+      }
+    }
+    for (const f of this.firms) {
+      if (f.cash > 0) {
+        const i = f.cash * depositRate;
+        this.pay(bank, f, i, true);
+        bank.profit -= i;
+      }
+    }
+    // The government pays the policy rate on its debt (to the banking system).
+    if (gov.cash < 0) {
+      const i = -gov.cash * rate;
+      this.pay(gov, bank, i, true);
+      gov.interest += i;
+      bank.profit += i;
+    }
+    // A bank overdrawn at the central bank pays the policy rate (central bank profits go to government).
+    if (bank.cash < 0) {
+      const i = -bank.cash * rate;
+      this.pay(bank, gov, i, true);
+      bank.profit -= i;
+    }
+  }
+
+  /** Buy `budget` worth of goods by visiting a few firms and buying from the cheapest first. */
+  private shop(buyer: { cash: number }, budget: number, visits: number, habit: number | null): { units: number; spent: number; supplier: number | null } {
+    const r = this.rng;
+    const candidates: Firm[] = [];
+    if (habit !== null && this.firms[habit]) candidates.push(this.firms[habit]);
+    for (let k = 0; k < visits; k++) {
+      const f = r.pick(this.firms);
+      if (f !== buyer) candidates.push(f);
+    }
+    candidates.sort((a, b) => a.price - b.price);
+    let remaining = budget;
+    let units = 0;
+    let supplier: number | null = null;
+    for (const f of candidates) {
+      if (remaining <= 1e-9) break;
+      if (f.inventory <= 1e-9) continue;
+      const q = Math.min(f.inventory, remaining / f.price);
+      const cost = this.pay(buyer, f, q * f.price, buyer === this.government);
+      const bought = cost / f.price;
+      f.inventory -= bought;
+      f.sales += bought;
+      f.revenue += cost;
+      units += bought;
+      remaining -= cost;
+      if (supplier === null) supplier = f.id;
+    }
+    return { units, spent: budget - remaining, supplier };
+  }
+
+  private householdShopping(prev: MacroSnapshot): { units: number; spent: number } {
+    const s = this.structural;
+    const p = this.policy;
+    for (const f of this.firms) {
+      f.sales = 0;
+      f.revenue = 0;
+    }
+    const realRate = this.centralBank.rate - this.expectedInflation * 12;
+    const rateEffect = Math.max(0.5, 1 - s.rateSensitivity * (realRate - p.neutralRate));
+    void prev;
+    let units = 0;
+    let spent = 0;
+    const order = this.rng.shuffle(this.households.map((h) => h.id));
+    for (const id of order) {
+      const h = this.households[id];
+      const desired =
+        p.confidence * (s.mpcIncome * rateEffect * h.expectedIncome + s.mpcWealth * Math.max(0, h.cash));
+      const budget = Math.min(desired, Math.max(0, h.cash));
+      const res = this.shop(h, budget, s.shopVisits, h.lastSupplier);
+      if (res.supplier !== null) h.lastSupplier = res.supplier;
+      h.consumption = res.spent;
+      units += res.units;
+      spent += res.spent;
+    }
+    return { units, spent };
+  }
+
+  private potentialOutput(): number {
+    return this.trendProductivity * this.totalSkill * (1 - this.policy.naturalUnemployment);
+  }
+
+  private governmentPurchases(prev: MacroSnapshot): { units: number; spent: number } {
+    const price = prev.priceLevel > 0 ? prev.priceLevel : this.structural.initialPrice;
+    const budget = this.policy.govSpendingShare * this.potentialOutput() * price;
+    // Split into many small orders so purchases spread across firms.
+    const orders = 40;
+    let units = 0;
+    let spent = 0;
+    for (let i = 0; i < orders; i++) {
+      const res = this.shop(this.government, budget / orders, 8, null);
+      units += res.units;
+      spent += res.spent;
+    }
+    this.government.purchases = spent;
+    return { units, spent };
+  }
+
+  /**
+   * Firms buy investment goods from each other. Spending rises with how hard
+   * the firm is running (sold out = wants capacity) and falls with the real
+   * loan rate. It is the main channel through which interest rates move demand.
+   */
+  private firmInvestment(): number {
+    const s = this.structural;
+    const p = this.policy;
+    const realLoanRate = this.centralBank.rate + p.loanSpread - this.expectedInflation * 12;
+    const rateFactor = Math.max(0, 1 - s.investmentRateSensitivity * (realLoanRate - p.neutralRate - p.loanSpread));
+    let total = 0;
+    for (const f of this.firms) {
+      f.investment = 0;
+      const utilisation = Math.min(1.5, f.sales / Math.max(1e-9, f.expectedSales));
+      let budget = s.investmentShare * f.expectedSales * f.price * utilisation * rateFactor;
+      const spare = f.cash - 1.2 * f.desiredLabour * f.wageOffer;
+      if (budget > spare) {
+        const own = Math.max(0, spare);
+        budget = own + this.requestLoan(f, budget - own);
+      }
+      if (budget <= 0) continue;
+      const res = this.shop(f, budget, 3, null);
+      f.investment = res.spent;
+      total += res.spent;
+    }
+    return total;
+  }
+
+  private closeFirmBooks(f: Firm, dividendPool: { cash: number }): void {
+    const s = this.structural;
+    const p = this.policy;
+    const gov = this.government;
+    const loanRate = (this.centralBank.rate + p.loanSpread) / 12;
+
+    f.profit = f.revenue - f.wageBill - f.investment - f.loan * loanRate;
+    if (f.profit > 0) gov.taxes += this.pay(f, gov, f.profit * p.corporateTax);
+
+    // Repay a slice of the loan if cash allows.
+    if (f.loan > 0) {
+      const repay = this.pay(f, this.bank, Math.min(f.loan, f.loan * s.loanRepayment + Math.max(0, f.cash - 4 * f.wageBill)));
+      f.loan -= repay;
+      this.bank.loanBook -= repay;
+    }
+
+    // Dividends out of profit, only once a cash buffer is in place.
+    const bufferNeed = s.cashBufferMonths * Math.max(f.wageBill, f.desiredLabour * f.wageOffer);
+    if (f.profit > 0 && f.cash > bufferNeed) {
+      const div = Math.min(f.profit * (1 - p.corporateTax) * s.dividendPayout, f.cash - bufferNeed);
+      this.pay(f, dividendPool, div);
+    }
+    // Idle cash well beyond needs is returned to owners too, so firms don't hoard money forever.
+    if (f.cash > 2 * bufferNeed && f.loan === 0) this.pay(f, dividendPool, 0.1 * (f.cash - 2 * bufferNeed));
+
+    // Pricing: markup over unit labour cost. Sold out → widen the markup;
+    // unsold stock piling up → narrow it.
+    // Competition: only firms priced at or below the market raise, only those
+    // above it cut, and every markup drifts back toward the competitive norm.
+    const r = this.rng.next() * s.priceStep;
+    const stockRatio = f.inventory / Math.max(1e-9, f.sales);
+    const marketPrice = this.history[this.history.length - 1].priceLevel;
+    if (stockRatio < s.inventoryTarget * 0.5 && f.price <= marketPrice * 1.02) f.markup += r;
+    else if (stockRatio > s.inventoryTarget * 3) f.markup -= 2 * r; // glut: cut regardless
+    else if (stockRatio > s.inventoryTarget * 1.25 && f.price >= marketPrice * 0.98) f.markup -= r;
+    f.markup -= s.competition * (f.markup - s.normalMarkup);
+    f.markup = Math.min(1, Math.max(0, f.markup));
+    const unitCost = f.wageOffer / Math.max(1e-9, f.productivity);
+    f.price = unitCost * (1 + f.markup);
+    if (f.inventory > 0 && f.sales === 0) f.price *= 0.97; // fire sale on unsold stock
+
+    // Adaptive sales expectations. If stocked out, demand was at least what was sold.
+    const observed = f.inventory < 1e-6 ? f.sales * 1.2 : f.sales;
+    f.expectedSales = 0.6 * f.expectedSales + 0.4 * observed;
+
+    f.idleMonths = f.workers.length === 0 ? f.idleMonths + 1 : 0;
+  }
+
+  private bankDividends(pool: { cash: number }): void {
+    const b = this.bank;
+    const equity = bankEquity(b);
+    const required = this.policy.capitalRequirement * b.loanBook;
+    const comfortable = Math.max(required * 1.5, 0.02 * this.history[this.history.length - 1].nominalGdp);
+    if (equity > comfortable && b.profit > 0) {
+      const div = Math.min(b.profit * 0.8, equity - comfortable);
+      this.pay(b, pool, div, true);
+    }
+  }
+
+  private distributeDividends(pool: { cash: number }): void {
+    const total = pool.cash;
+    if (total <= 0) return;
+    const gov = this.government;
+    const taxRate = this.policy.incomeTax;
+    for (const h of this.households) {
+      const d = this.pay(pool, h, total * h.ownership);
+      const tax = this.pay(h, gov, d * taxRate);
+      gov.taxes += tax;
+      h.income += d - tax;
+    }
+    // Rounding dust goes to the government.
+    if (pool.cash !== 0) this.pay(pool, gov, pool.cash, true);
+  }
+
+  private exitsAndEntries(): void {
+    for (let i = 0; i < this.firms.length; i++) {
+      const f = this.firms[i];
+      const insolvent = f.cash - f.loan + f.inventory * f.price * 0.5 < 0 && f.cash < f.wageOffer;
+      const zombie = f.idleMonths >= 6;
+      if (!insolvent && !zombie) continue;
+
+      // Liquidate: cash repays the bank, the rest of the loan is written off,
+      // any residual cash goes to owners, workers are laid off.
+      const repay = this.pay(f, this.bank, Math.min(f.loan, f.cash));
+      this.bank.loanBook -= repay;
+      const loss = f.loan - repay;
+      this.bank.loanBook -= loss;
+      this.bank.writeOffs += loss;
+      f.loan = 0;
+      const pool = { cash: 0 };
+      this.pay(f, pool, f.cash);
+      this.distributeDividends(pool);
+      for (const id of [...f.workers]) this.fire(f, this.households[id]);
+      for (const h of this.households) if (h.lastSupplier === f.id) h.lastSupplier = null;
+      this.bankruptciesThisMonth++;
+
+      // Entry: investors (pro rata to wealth) fund a replacement firm.
+      const avgPrice = mean(this.firms.map((x) => x.price));
+      const seed = this.structural.initialFirmCash * (avgPrice / this.structural.initialPrice);
+      const replacement = this.newFirm(f.id, 0);
+      const wealth = this.households.reduce((a, h) => a + Math.max(0, h.cash), 0);
+      if (wealth > 0) {
+        const share = Math.min(1, seed / wealth);
+        for (const h of this.households) if (h.cash > 0) this.pay(h, replacement, h.cash * share);
+      }
+      this.firms[i] = replacement;
+    }
+  }
+
+  // ---------------------------------------------------------------- shocks & policy
+
+  applyShock(kind: ShockKind): void {
+    const p = this.policy;
+    switch (kind) {
+      case "productivityBoom":
+        for (const f of this.firms) f.productivity *= 1.1;
+        this.trendProductivity *= 1.1;
+        this.log("Technology boom: productivity +10% at every firm.");
+        break;
+      case "supplyShock":
+        for (const f of this.firms) f.productivity *= 0.88;
+        this.trendProductivity *= 0.88;
+        this.log("Supply shock: productivity −12% (think energy crisis).");
+        break;
+      case "helicopterMoney": {
+        const amount = 0.5 * (this.history[this.history.length - 1].avgWage || this.structural.initialWage);
+        for (const h of this.households) this.pay(this.government, h, amount, true);
+        this.log(`Helicopter money: every household receives ${amount.toFixed(0)}.`);
+        break;
+      }
+      case "creditCrunch":
+      {
+        // Make the requirement bind: the bank can't lend more until its loan book shrinks.
+        const equity = bankEquity(this.bank);
+        const binding = this.bank.loanBook > 0 ? (equity / this.bank.loanBook) * 1.1 : 0;
+        p.capitalRequirement = Math.min(0.5, Math.max(p.capitalRequirement * 2.5, binding));
+        p.loanSpread += 0.03;
+        this.log(
+          `Credit crunch: capital requirement raised to ${(p.capitalRequirement * 100).toFixed(0)}% and loan spreads up 3 points.`,
+        );
+      }
+        break;
+      case "confidenceCrash":
+        p.confidence = 0.85;
+        this.log("Confidence crash: households cut spending by 15%.");
+        break;
+      case "confidenceRestore":
+        p.confidence = 1;
+        this.log("Confidence restored.");
+        break;
+    }
+  }
+
+  setPolicy(update: Partial<PolicyConfig>): void {
+    for (const [key, value] of Object.entries(update) as Array<[keyof PolicyConfig, never]>) {
+      if (this.policy[key] !== value) {
+        (this.policy as unknown as Record<string, unknown>)[key] = value;
+      }
+    }
+  }
+
+  log(text: string): void {
+    this.events.push({ month: this.month, text });
+  }
+
+  // ---------------------------------------------------------------- measurement
+
+  private snapshot(
+    month: number,
+    wagesPaid: number,
+    hhSpent: number,
+    govSpent: number,
+    invSpent: number,
+    prevPrice: number,
+  ): MacroSnapshot {
+    const firms = this.firms;
+    const hh = this.households;
+    let output = 0;
+    let soldUnits = 0;
+    let revenue = 0;
+    let vacancies = 0;
+    let inventories = 0;
+    let markupSum = 0;
+    for (const f of firms) {
+      output += month === 0 ? f.labour * f.productivity : f.output;
+      soldUnits += f.sales;
+      revenue += f.revenue;
+      vacancies += Math.max(0, f.desiredLabour - f.labour);
+      inventories += f.inventory;
+      markupSum += f.price / Math.max(1e-9, f.wageOffer / f.productivity);
+    }
+    let priceLevel = soldUnits > 0 ? revenue / soldUnits : mean(firms.map((f) => f.price));
+    if (month === 0) priceLevel = mean(firms.map((f) => f.price));
+    if (!(priceLevel > 0)) priceLevel = prevPrice;
+
+    const employed = hh.filter((h) => h.employer !== null);
+    const unemployment = 1 - employed.length / hh.length;
+    const avgWage = month === 0 ? this.structural.initialWage * mean(hh.map((h) => h.skill)) : employed.length > 0 ? wagesPaid / employed.length : 0;
+
+    const h = this.history;
+    const yearAgo = h.length >= 12 ? h[h.length - 12].priceLevel : h.length > 0 ? h[0].priceLevel : priceLevel;
+    const inflation = month === 0 ? this.policy.inflationTarget : priceLevel / yearAgo - 1;
+
+    const nominalGdp = hhSpent + govSpent + invSpent;
+    const gov = this.government;
+    const deficit = gov.benefits + gov.purchases + gov.interest - gov.taxes;
+    const potential = this.potentialOutput();
+
+    return {
+      month,
+      realGdp: output,
+      nominalGdp: month === 0 ? output * priceLevel : nominalGdp,
+      priceLevel,
+      inflation,
+      unemployment,
+      policyRate: this.centralBank.rate,
+      avgWage,
+      realWage: avgWage / priceLevel,
+      consumption: hhSpent,
+      govPurchases: govSpent,
+      investment: invSpent,
+      debtToGdp: Math.max(0, -gov.cash) / Math.max(1e-9, 12 * (month === 0 ? output * priceLevel : nominalGdp)),
+      deficitToGdp: month === 0 ? 0 : deficit / Math.max(1e-9, nominalGdp),
+      wealthGini: gini(hh.map((x) => x.cash)),
+      incomeGini: month === 0 ? 0 : gini(hh.map((x) => x.income)),
+      top10WealthShare: topShare(hh.map((x) => x.cash), 0.1),
+      bankruptcies: this.bankruptciesThisMonth,
+      firmLoans: this.bank.loanBook,
+      bankEquity: bankEquity(this.bank),
+      laborShare: month === 0 ? 0 : wagesPaid / Math.max(1e-9, nominalGdp),
+      vacancies,
+      inventories,
+      outputGap: potential > 0 ? output / potential - 1 : 0,
+      avgMarkup: markupSum / firms.length,
+    };
+  }
+}
