@@ -1,0 +1,168 @@
+/**
+ * Every tunable number in the model. Structural parameters are fixed for a
+ * run; policy parameters can be changed live from the dashboard.
+ * Time step: one month.
+ */
+export interface StructuralConfig {
+  seed: number;
+  /**
+   * Months simulated silently before month 0 so the run starts from a settled
+   * economy rather than from the hand-made initial conditions.
+   */
+  burnInMonths: number;
+  households: number;
+  firms: number;
+  /** Median initial cash per household. */
+  initialHouseholdCash: number;
+  initialFirmCash: number;
+  initialPrice: number;
+  initialWage: number;
+  /** Output per efficiency unit of labour per month, at start. */
+  initialProductivity: number;
+  /** Exogenous monthly productivity growth (on top of investment-driven growth). */
+  productivityGrowth: number;
+  /** Investment spending as a share of revenue at normal utilisation and neutral real rates. */
+  investmentShare: number;
+  /** How much a 1pp rise in the real loan rate cuts investment (relative). */
+  investmentRateSensitivity: number;
+  /** Productivity gain per unit of investment/revenue ratio, per month. */
+  investmentEfficiency: number;
+  /** Log-sd of household skill. */
+  skillSigma: number;
+  /** Log-sd of equity ownership (who receives dividends). */
+  ownershipSigma: number;
+  /** Firms each household visits when shopping. */
+  shopVisits: number;
+  /** Firms an unemployed household applies to each month. */
+  jobApplications: number;
+  /** Max monthly relative price change. */
+  priceStep: number;
+  /** Max monthly relative wage-offer change. */
+  wageStep: number;
+  /** Markup that competition pulls prices back toward over time. */
+  normalMarkup: number;
+  /** Monthly strength of that pull (0 = monopolistic drift allowed). */
+  competition: number;
+  /** Max share of its workforce a firm will lay off in one month. */
+  maxLayoffShare: number;
+  /** Inventory buffer firms target, as a share of expected sales. */
+  inventoryTarget: number;
+  /** Share of positive profit paid out as dividends. */
+  dividendPayout: number;
+  /** Monthly share of outstanding loan principal repaid. */
+  loanRepayment: number;
+  /** Months of wage bill a firm likes to hold as cash buffer. */
+  cashBufferMonths: number;
+  /** Marginal propensity to consume out of disposable income. */
+  mpcIncome: number;
+  /** Monthly propensity to consume out of cash wealth. */
+  mpcWealth: number;
+  /** How strongly the real interest rate dampens consumption. */
+  rateSensitivity: number;
+  /** Monthly wage growth per point of unemployment below the natural rate. */
+  phillipsSlope: number;
+  /** Monthly chance an employed worker quits to look for a better job. */
+  quitRate: number;
+  /** Monthly probability a firm loses each worker to natural churn. */
+  separationRate: number;
+}
+
+export interface PolicyConfig {
+  /** Flat tax on wages and dividends. */
+  incomeTax: number;
+  corporateTax: number;
+  /** Unemployment benefit as a share of the average wage. */
+  benefitReplacement: number;
+  /** Real government purchases as a share of potential output. */
+  govSpendingShare: number;
+  /** Minimum wage per efficiency unit (nominal). 0 = none. */
+  minimumWage: number;
+  /** Annual inflation target. */
+  inflationTarget: number;
+  /** Annual neutral real rate. */
+  neutralRate: number;
+  /** If false, the policy rate stays at `fixedRate`. */
+  taylorRule: boolean;
+  fixedRate: number;
+  taylorInflationWeight: number;
+  taylorUnemploymentWeight: number;
+  /** Unemployment rate the central bank treats as "natural". */
+  naturalUnemployment: number;
+  /** Annual spread banks charge over the policy rate. */
+  loanSpread: number;
+  /** Minimum bank equity / loans ratio. Raising it squeezes credit. */
+  capitalRequirement: number;
+  /** Max firm debt as multiple of its monthly revenue. */
+  maxLeverage: number;
+  /** Household confidence multiplier on consumption (1 = normal). */
+  confidence: number;
+}
+
+export interface SimConfig {
+  structural: StructuralConfig;
+  policy: PolicyConfig;
+}
+
+export const defaultStructural: StructuralConfig = {
+  seed: 42,
+  burnInMonths: 60,
+  households: 1000,
+  firms: 60,
+  initialHouseholdCash: 3000,
+  initialFirmCash: 30000,
+  initialPrice: 10,
+  initialWage: 1000,
+  initialProductivity: 120,
+  productivityGrowth: 0.0006,
+  investmentShare: 0.1,
+  investmentRateSensitivity: 8,
+  investmentEfficiency: 0.009,
+  skillSigma: 0.3,
+  ownershipSigma: 1.4,
+  shopVisits: 5,
+  jobApplications: 6,
+  priceStep: 0.015,
+  wageStep: 0.008,
+  normalMarkup: 0.2,
+  competition: 0.05,
+  maxLayoffShare: 0.1,
+  inventoryTarget: 0.2,
+  dividendPayout: 0.7,
+  loanRepayment: 0.02,
+  cashBufferMonths: 1.5,
+  mpcIncome: 0.85,
+  mpcWealth: 0.04,
+  rateSensitivity: 2.5,
+  phillipsSlope: 0.02,
+  quitRate: 0.01,
+  separationRate: 0.01,
+};
+
+export const defaultPolicy: PolicyConfig = {
+  incomeTax: 0.2,
+  corporateTax: 0.2,
+  benefitReplacement: 0.5,
+  govSpendingShare: 0.22,
+  minimumWage: 0,
+  inflationTarget: 0.02,
+  neutralRate: 0.01,
+  taylorRule: true,
+  fixedRate: 0.02,
+  taylorInflationWeight: 1.5,
+  taylorUnemploymentWeight: 1.0,
+  naturalUnemployment: 0.05,
+  loanSpread: 0.025,
+  capitalRequirement: 0.08,
+  maxLeverage: 6,
+  confidence: 1,
+};
+
+export function defaultConfig(overrides?: {
+  structural?: Partial<StructuralConfig>;
+  policy?: Partial<PolicyConfig>;
+}): SimConfig {
+  return {
+    structural: { ...defaultStructural, ...overrides?.structural },
+    policy: { ...defaultPolicy, ...overrides?.policy },
+  };
+}

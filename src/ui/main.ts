@@ -1,0 +1,476 @@
+import "./styles.css";
+import { defaultConfig, type PolicyConfig } from "../sim/config.ts";
+import { Economy, type MacroSnapshot, type ShockKind } from "../sim/economy.ts";
+import { lorenz } from "../sim/stats.ts";
+import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
+
+// ------------------------------------------------------------ formatting
+
+const pct = (v: number, digits = 1) => (Number.isFinite(v) ? `${(v * 100).toFixed(digits)}%` : "–");
+const num = (v: number) => {
+  if (!Number.isFinite(v)) return "–";
+  const a = Math.abs(v);
+  if (a >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (a >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (a >= 1e4) return `${(v / 1e3).toFixed(0)}k`;
+  if (a >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
+  if (v === 0) return "0";
+  return v.toFixed(a < 10 ? 2 : 0);
+};
+const monthLabel = (m: number) => `Year ${Math.floor(m / 12)}, month ${m % 12}`;
+const shortMonth = (m: number) => `Y${Math.floor(m / 12)} M${m % 12}`;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ------------------------------------------------------------ state
+
+let economy = new Economy(defaultConfig());
+let running = false;
+let timer: number | null = null;
+let sampleHouseholds: number[] = [];
+
+// ------------------------------------------------------------ policy controls
+
+interface SliderDef {
+  key: keyof PolicyConfig | "minimumWagePct";
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  format: (v: number) => string;
+  help: string;
+  /** Shown only when the Taylor rule is off. */
+  manualOnly?: boolean;
+  /** Shown only when the Taylor rule is on. */
+  ruleOnly?: boolean;
+}
+
+const fiscal: SliderDef[] = [
+  { key: "incomeTax", label: "Income tax", min: 0, max: 0.6, step: 0.01, format: pct0, help: "Flat tax on wages and dividends." },
+  { key: "corporateTax", label: "Corporate tax", min: 0, max: 0.5, step: 0.01, format: pct0, help: "Tax on firm profits." },
+  { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Real purchases as a share of potential output." },
+  { key: "benefitReplacement", label: "Unemployment benefit", min: 0, max: 1, step: 0.05, format: pct0, help: "As a share of the average wage." },
+];
+const monetary: SliderDef[] = [
+  { key: "inflationTarget", label: "Inflation target", min: 0, max: 0.08, step: 0.005, format: pct1, help: "What the central bank aims for.", ruleOnly: true },
+  { key: "taylorInflationWeight", label: "Reaction to inflation", min: 0.5, max: 3, step: 0.1, format: (v) => v.toFixed(1), help: "Above 1 means real rates rise when inflation rises (the Taylor principle).", ruleOnly: true },
+  { key: "taylorUnemploymentWeight", label: "Reaction to unemployment", min: 0, max: 3, step: 0.1, format: (v) => v.toFixed(1), help: "How much the bank cuts rates when joblessness rises.", ruleOnly: true },
+  { key: "fixedRate", label: "Policy rate (manual)", min: 0, max: 0.15, step: 0.0025, format: pct1, help: "Set the rate yourself.", manualOnly: true },
+];
+const markets: SliderDef[] = [
+  { key: "minimumWagePct", label: "Minimum wage", min: 0, max: 1.3, step: 0.05, format: (v) => (v === 0 ? "None" : `${Math.round(v * 100)}% of avg`), help: "Set relative to today's average wage, then fixed in money terms." },
+  { key: "capitalRequirement", label: "Bank capital requirement", min: 0.02, max: 0.4, step: 0.01, format: pct0, help: "Equity banks must hold per loan. Higher = safer but less credit." },
+  { key: "loanSpread", label: "Loan spread", min: 0, max: 0.1, step: 0.0025, format: pct1, help: "What banks charge firms above the policy rate." },
+  { key: "confidence", label: "Household confidence", min: 0.7, max: 1.2, step: 0.01, format: (v) => v.toFixed(2), help: "Multiplies how much households want to spend." },
+];
+
+function pct0(v: number) {
+  return `${Math.round(v * 100)}%`;
+}
+function pct1(v: number) {
+  return `${(v * 100).toFixed(1)}%`;
+}
+
+const sliderInputs = new Map<string, HTMLInputElement>();
+let minimumWagePct = 0;
+
+function buildSliders(container: HTMLElement, defs: SliderDef[]): void {
+  for (const d of defs) {
+    const wrap = document.createElement("label");
+    wrap.className = "slider";
+    if (d.manualOnly) wrap.dataset.manualOnly = "1";
+    if (d.ruleOnly) wrap.dataset.ruleOnly = "1";
+    const value = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
+    wrap.innerHTML = `<span class="slider-head"><span>${d.label}</span><output>${d.format(value)}</output></span>
+      <input type="range" min="${d.min}" max="${d.max}" step="${d.step}" value="${value}" />
+      <small>${d.help}</small>`;
+    const input = wrap.querySelector("input")!;
+    const out = wrap.querySelector("output")!;
+    input.addEventListener("input", () => {
+      const v = Number(input.value);
+      out.textContent = d.format(v);
+      applySlider(d, v);
+    });
+    sliderInputs.set(d.key, input);
+    container.appendChild(wrap);
+  }
+}
+
+function avgWageOffer(): number {
+  return economy.firms.reduce((a, f) => a + f.wageOffer, 0) / economy.firms.length;
+}
+
+function applySlider(d: SliderDef, v: number): void {
+  if (d.key === "minimumWagePct") {
+    minimumWagePct = v;
+    economy.setPolicy({ minimumWage: v * avgWageOffer() });
+    economy.log(v === 0 ? "Minimum wage abolished." : `Minimum wage set to ${Math.round(v * 100)}% of the average wage.`);
+  } else {
+    economy.setPolicy({ [d.key]: v } as Partial<PolicyConfig>);
+    economy.log(`${d.label} set to ${d.format(v)}.`);
+  }
+  // Collapse runs of slider moves into one log line.
+  const ev = economy.events;
+  if (ev.length >= 2 && ev[ev.length - 2].month === economy.month && ev[ev.length - 2].text.startsWith(d.label)) {
+    ev.splice(ev.length - 2, 1);
+  }
+  renderEvents();
+}
+
+function syncSlidersFromPolicy(): void {
+  for (const defs of [fiscal, monetary, markets]) {
+    for (const d of defs) {
+      const input = sliderInputs.get(d.key)!;
+      const v = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
+      input.value = String(v);
+      input.closest("label")!.querySelector("output")!.textContent = d.format(v);
+    }
+  }
+  const taylor = $<HTMLInputElement>("taylor");
+  taylor.checked = economy.policy.taylorRule;
+  updateRuleVisibility();
+}
+
+function updateRuleVisibility(): void {
+  const rule = economy.policy.taylorRule;
+  document.querySelectorAll<HTMLElement>("[data-manual-only]").forEach((el) => (el.hidden = rule));
+  document.querySelectorAll<HTMLElement>("[data-rule-only]").forEach((el) => (el.hidden = !rule));
+}
+
+// ------------------------------------------------------------ charts
+
+interface MacroChartDef {
+  title: string;
+  subtitle: string;
+  format: (v: number) => string;
+  tipFormat?: (v: number) => string;
+  includeZero?: boolean;
+  series: Array<{ label: string; color: string; get: (s: MacroSnapshot, e: Economy) => number; dashed?: boolean; smooth?: number }>;
+}
+
+const macroDefs: MacroChartDef[] = [
+  {
+    title: "Real GDP",
+    subtitle: "Units produced per month (3-month average).",
+    format: num,
+    includeZero: true,
+    series: [{ label: "Real GDP", color: "--series-1", get: (s) => s.realGdp, smooth: 3 }],
+  },
+  {
+    title: "Inflation and interest rates",
+    subtitle: "Year-on-year price change, the policy rate and the target.",
+    format: (v) => pct(v, 0),
+    tipFormat: (v) => pct(v, 1),
+    series: [
+      { label: "Inflation", color: "--series-2", get: (s) => s.inflation },
+      { label: "Policy rate", color: "--series-1", get: (s) => s.policyRate },
+      { label: "Target", color: "--text-secondary", get: (_s, e) => e.policy.inflationTarget, dashed: true },
+    ],
+  },
+  {
+    title: "Unemployment",
+    subtitle: "Share of households without a job.",
+    format: (v) => pct(v, 0),
+    tipFormat: (v) => pct(v, 1),
+    includeZero: true,
+    series: [{ label: "Unemployment", color: "--series-2", get: (s) => s.unemployment }],
+  },
+  {
+    title: "Spending",
+    subtitle: "Who buys the output: households, firms, government (3-month average).",
+    format: num,
+    includeZero: true,
+    series: [
+      { label: "Consumption", color: "--series-1", get: (s) => s.consumption, smooth: 3 },
+      { label: "Investment", color: "--series-2", get: (s) => s.investment, smooth: 3 },
+      { label: "Government", color: "--series-3", get: (s) => s.govPurchases, smooth: 3 },
+    ],
+  },
+  {
+    title: "Real wage",
+    subtitle: "Average monthly wage in units of goods (6-month average).",
+    format: num,
+    series: [{ label: "Real wage", color: "--series-1", get: (s) => s.realWage, smooth: 6 }],
+  },
+  {
+    title: "Government debt",
+    subtitle: "As a share of annual GDP.",
+    format: (v) => pct(v, 0),
+    includeZero: true,
+    series: [{ label: "Debt / GDP", color: "--series-1", get: (s) => s.debtToGdp, smooth: 3 }],
+  },
+  {
+    title: "Inequality",
+    subtitle: "Gini coefficient (0 = equal, 1 = one household has everything).",
+    format: (v) => v.toFixed(2),
+    series: [
+      { label: "Wealth Gini", color: "--series-1", get: (s) => s.wealthGini },
+      { label: "Income Gini", color: "--series-2", get: (s) => s.incomeGini, smooth: 3 },
+    ],
+  },
+  {
+    title: "Bank lending to firms",
+    subtitle: "Outstanding loans. Credit booms tend to come before busts.",
+    format: num,
+    includeZero: true,
+    series: [{ label: "Firm loans", color: "--series-1", get: (s) => s.firmLoans }],
+  },
+];
+
+function smooth(values: number[], window: number): number[] {
+  if (window <= 1) return values;
+  const out: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) {
+    sum += values[i];
+    if (i >= window) sum -= values[i - window];
+    out.push(sum / Math.min(i + 1, window));
+  }
+  return out;
+}
+
+const macroCharts: Array<{ def: MacroChartDef; chart: LineChart }> = [];
+
+function buildMacroCharts(): void {
+  const grid = $("macro-charts");
+  for (const def of macroDefs) {
+    const fig = document.createElement("figure");
+    fig.className = "card";
+    fig.innerHTML = `<figcaption><h3>${def.title}</h3><p>${def.subtitle}</p>${def.series.length > 1 ? '<div class="legend"></div>' : ""}</figcaption><div class="plot"><canvas></canvas></div>`;
+    grid.appendChild(fig);
+    const chart = new LineChart(fig.querySelector("canvas")!, {
+      format: def.format,
+      tipFormat: def.tipFormat,
+      xLabel: (i) => shortMonth(visibleHistory()[i]?.month ?? i),
+      includeZero: def.includeZero,
+      legend: fig.querySelector<HTMLElement>(".legend"),
+    });
+    macroCharts.push({ def, chart });
+  }
+}
+
+let wealthHist: Histogram;
+let lorenzChart: LineChart;
+let firmScatter: Scatter;
+
+function buildMicroCharts(): void {
+  wealthHist = new Histogram($<HTMLCanvasElement>("wealth-hist"), num, "households");
+  lorenzChart = new LineChart($<HTMLCanvasElement>("lorenz"), {
+    format: (v) => pct(v, 0),
+    xLabel: (i) => `Poorest ${i * 2}%`,
+    includeZero: true,
+    legend: $("lorenz-legend"),
+  });
+  firmScatter = new Scatter($<HTMLCanvasElement>("firm-scatter"), (v) => v.toFixed(0), (v) => v.toFixed(2), "Workers", "Price");
+}
+
+// ------------------------------------------------------------ rendering
+
+function renderKpis(): void {
+  const h = economy.history;
+  const s = h[h.length - 1];
+  const avg = (k: keyof MacroSnapshot, from: number, to: number) => {
+    const slice = h.slice(Math.max(0, from), Math.max(1, to));
+    return slice.reduce((a, x) => a + (x[k] as number), 0) / slice.length;
+  };
+  const n = h.length;
+  const gdpNow = avg("realGdp", n - 12, n);
+  const gdpPrev = n >= 24 ? avg("realGdp", n - 24, n - 12) : NaN;
+  const growth = gdpNow / gdpPrev - 1;
+  const tiles: Array<{ label: string; value: string; note: string }> = [
+    { label: "GDP growth", value: Number.isFinite(growth) ? pct(growth) : "–", note: "last 12 months vs. the 12 before" },
+    { label: "Inflation", value: pct(s.inflation), note: `target ${pct(economy.policy.inflationTarget)}` },
+    { label: "Unemployment", value: pct(s.unemployment), note: `${economy.households.filter((x) => x.employer === null).length} people` },
+    { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
+    { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: `deficit ${pct(avg("deficitToGdp", n - 12, n))} of GDP` },
+    { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
+  ];
+  $("kpis").innerHTML = tiles
+    .map((t) => `<div class="kpi"><span class="kpi-label">${t.label}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
+    .join("");
+}
+
+/** History from month 0 on (the burn-in's last year is kept only for year-on-year maths). */
+function visibleHistory(): MacroSnapshot[] {
+  return economy.history.filter((s) => s.month >= 0);
+}
+
+function renderMacro(): void {
+  const h = visibleHistory();
+  for (const { def, chart } of macroCharts) {
+    const series: Series[] = def.series.map((sd) => ({
+      label: sd.label,
+      color: sd.color,
+      dashed: sd.dashed,
+      values: smooth(
+        h.map((s) => sd.get(s, economy)),
+        sd.smooth ?? 1,
+      ),
+    }));
+    chart.setData(series);
+  }
+}
+
+function renderMicro(): void {
+  const wealth = economy.households.map((x) => x.cash);
+  wealthHist.setValues(wealth);
+  const curve = lorenz(wealth, 50);
+  lorenzChart.setData([
+    { label: "Actual", color: "--series-1", values: curve.map(([, y]) => y) },
+    { label: "Perfect equality", color: "--text-secondary", values: curve.map(([x]) => x), dashed: true },
+  ]);
+  firmScatter.setPoints(
+    economy.firms.map((f) => ({
+      x: f.workers.length,
+      y: f.price,
+      label: `Firm #${f.generation} (age ${Math.floor(f.age / 12)}y ${f.age % 12}m)`,
+    })),
+  );
+
+  const top = [...economy.firms].sort((a, b) => b.workers.length - a.workers.length).slice(0, 10);
+  $("firm-table").innerHTML =
+    `<thead><tr><th>Firm</th><th>Age</th><th>Workers</th><th>Price</th><th>Markup</th><th>Wage offer</th><th>Monthly sales</th><th>Cash</th><th>Debt</th></tr></thead><tbody>` +
+    top
+      .map(
+        (f) =>
+          `<tr><td>#${f.generation}</td><td>${Math.floor(f.age / 12)}y</td><td>${f.workers.length}</td><td>${f.price.toFixed(2)}</td><td>${pct(f.markup, 0)}</td><td>${num(f.wageOffer)}</td><td>${num(f.revenue)}</td><td>${num(f.cash)}</td><td>${num(f.loan)}</td></tr>`,
+      )
+      .join("") +
+    "</tbody>";
+
+  const price = economy.history[economy.history.length - 1].priceLevel;
+  $("household-table").innerHTML =
+    `<thead><tr><th>Household</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Take-home income</th><th>Spending</th><th>Savings</th><th>Savings in goods</th><th>Owns</th></tr></thead><tbody>` +
+    sampleHouseholds
+      .map((id) => {
+        const x = economy.households[id];
+        const status =
+          x.employer === null
+            ? `<span class="badge warn">Unemployed ${x.monthsUnemployed}m</span>`
+            : `<span class="badge ok">At firm #${economy.firms[x.employer].generation}</span>`;
+        return `<tr><td>#${x.id}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null ? "–" : num(x.wage)}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td>${num(x.cash / price)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
+      })
+      .join("") +
+    "</tbody>";
+}
+
+function renderEvents(): void {
+  const list = $("events");
+  const recent = economy.events.slice(-12).reverse();
+  list.innerHTML =
+    recent.length === 0
+      ? `<li class="muted">Move a slider or trigger a shock, then run the economy and watch what follows.</li>`
+      : recent.map((e) => `<li><span class="muted">${shortMonth(e.month)}</span> ${e.text}</li>`).join("");
+}
+
+function render(): void {
+  $("clock").textContent = monthLabel(economy.month);
+  renderKpis();
+  renderMacro();
+  renderMicro();
+  renderEvents();
+}
+
+// ------------------------------------------------------------ transport
+
+function advance(months: number): void {
+  for (let i = 0; i < months; i++) economy.step();
+  render();
+}
+
+function setRunning(on: boolean): void {
+  running = on;
+  $("play").textContent = on ? "❚❚ Pause" : "▶ Run";
+  if (timer !== null) {
+    clearInterval(timer);
+    timer = null;
+  }
+  if (on) {
+    timer = window.setInterval(() => advance(Number($<HTMLSelectElement>("speed").value)), 120);
+  }
+}
+
+function pickHouseholds(): void {
+  const ids = economy.households.map((h) => h.id);
+  sampleHouseholds = [];
+  for (let i = 0; i < 6 && ids.length > 0; i++) {
+    const j = Math.floor(Math.random() * ids.length);
+    sampleHouseholds.push(ids.splice(j, 1)[0]);
+  }
+}
+
+function reset(): void {
+  const seed = Math.max(1, Math.floor(Number($<HTMLInputElement>("seed").value) || 42));
+  const policy = { ...economy.policy };
+  economy = new Economy(defaultConfig({ structural: { seed }, policy }));
+  // A fresh economy starts with the policy currently on the sliders; min wage re-bases on new wages.
+  if (minimumWagePct > 0) economy.setPolicy({ minimumWage: minimumWagePct * avgWageOffer() });
+  pickHouseholds();
+  render();
+}
+
+function downloadCsv(): void {
+  const h = economy.history;
+  const keys = Object.keys(h[0]) as Array<keyof MacroSnapshot>;
+  const rows = [keys.join(","), ...h.map((s) => keys.map((k) => s[k]).join(","))];
+  const blob = new Blob([rows.join("\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `agora-seed${economy.structural.seed}-month${economy.month}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ------------------------------------------------------------ boot
+
+function boot(): void {
+  buildSliders($("fiscal"), fiscal);
+  buildSliders($("monetary"), monetary);
+  buildSliders($("markets"), markets);
+  updateRuleVisibility();
+  buildMacroCharts();
+  buildMicroCharts();
+  pickHouseholds();
+
+  $("play").addEventListener("click", () => setRunning(!running));
+  $("step").addEventListener("click", () => advance(1));
+  $("step-year").addEventListener("click", () => advance(12));
+  $("reset").addEventListener("click", reset);
+  $("resample").addEventListener("click", () => {
+    pickHouseholds();
+    renderMicro();
+  });
+  $<HTMLInputElement>("taylor").addEventListener("change", (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    economy.setPolicy({ taylorRule: on, fixedRate: on ? economy.policy.fixedRate : economy.centralBank.rate });
+    economy.log(on ? "Central bank returns to the Taylor rule." : `Central bank fixes the rate at ${pct(economy.centralBank.rate, 2)}.`);
+    syncSlidersFromPolicy();
+    renderEvents();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-shock]").forEach((b) =>
+    b.addEventListener("click", () => {
+      economy.applyShock(b.dataset.shock as ShockKind);
+      syncSlidersFromPolicy();
+      renderEvents();
+    }),
+  );
+  $("download").addEventListener("click", downloadCsv);
+
+  let resizeQueued = false;
+  window.addEventListener("resize", () => {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    requestAnimationFrame(() => {
+      resizeQueued = false;
+      render();
+    });
+  });
+
+  // Canvas colours are read at draw time, so redraw when the OS theme flips.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  // Show a couple of years on first load so the charts have something in them.
+  advance(24);
+}
+
+boot();

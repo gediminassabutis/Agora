@@ -1,0 +1,63 @@
+# Agora
+
+An agent-based economics simulator that goes from micro to macro. A thousand households, sixty firms, a bank, a government and a central bank each follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
+
+Everything runs in the browser. There is no server.
+
+## What you can do
+
+- **Run the economy** month by month or year by year and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
+- **Change policy live**: income and corporate tax, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements and loan spreads.
+- **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
+- **Look inside**: the wealth distribution and Lorenz curve, every firm's size and price, the largest employers, and a sample of individual households you can follow over time.
+- **Export** every monthly indicator as CSV.
+
+## The model
+
+One step is one month:
+
+1. **Central bank** sets the policy rate with a smoothed Taylor rule and a zero lower bound.
+2. **Firms plan** production from adaptive sales expectations and an inventory target, adjust wage offers (expected inflation, productivity trend, a Phillips-curve slack term, and pressure from unfilled vacancies) and borrow if they can't cover the wage bill. Banks lend subject to a capital requirement and a leverage cap.
+3. **Labour market**: layoffs (capped per month), natural separations, and search. Unemployed households apply to a few firms and take the best offer above a reservation wage that decays with time out of work. Some employed workers search on the job.
+4. **Production and wages**: output = labour (skill-weighted) × productivity. Wages are taxed; the unemployed get benefits.
+5. **Interest**: on firm loans, household and firm deposits, and government debt.
+6. **Goods market**: households spend out of smoothed income and wealth, damped by the real interest rate and scaled by confidence. Each visits a few firms and buys from the cheapest first. The government buys its share. Firms invest, more when busy and when real borrowing costs are low, and investment raises their productivity.
+7. **Books**: corporate tax, loan repayment, dividends to owners (ownership is heavily skewed, which drives wealth inequality). Prices are a markup over unit labour cost; the markup rises when a firm sells out and falls when stock piles up, with competition pulling it toward a normal level.
+8. **Exit and entry**: insolvent or idle firms go bankrupt; the bank writes off what it can't recover; investors fund a replacement firm.
+
+Money only moves through a single `pay` function, so the model is stock-flow consistent: the sum of every balance stays exactly constant, and government debt is the mirror image of private savings. The test suite checks this.
+
+Each run starts with a five-year burn-in so you begin from a settled economy rather than from the hand-made initial conditions.
+
+## Develop
+
+```bash
+npm install
+npm run dev        # dashboard at http://localhost:5173
+npm test           # accounting, reproducibility, and "policy moves things the right way" tests
+npm run sim -- 30  # 30 years headless, printed as a yearly table (pass a seed as the second argument)
+npm run build      # static site in dist/
+```
+
+Code layout:
+
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz.
+- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables.
+- `tests/`: Vitest suites.
+
+## Deploy to Azure
+
+The app is a static site, so **Azure Static Web Apps (Free plan)** is all you need.
+
+1. In the Azure Portal, create a **Static Web App**. Pick the Free plan and choose **Other** as the deployment source (the workflow in this repo handles deployment).
+2. Open the new resource, choose **Manage deployment token**, and copy the token.
+3. In GitHub, add it as a repository secret named `AZURE_STATIC_WEB_APPS_API_TOKEN` (Settings → Secrets and variables → Actions).
+4. Push to `main`. `.github/workflows/ci.yml` type-checks, tests, builds and deploys. Pull requests get their own preview URL, removed when the PR closes.
+
+Until the secret exists the deploy step is skipped and CI only runs the tests and build. `public/staticwebapp.config.json` sets SPA fallback, caching for hashed assets and a few security headers.
+
+## Limitations and ideas
+
+- Calibration is illustrative, not estimated. Expect visible business cycles, and some seeds run hotter than others.
+- Credit plays a modest role: firms are mostly self-financing, so the credit-crunch shock bites less than in real crises.
+- Natural next steps: housing and mortgages, multiple sectors with an input–output table, international trade and exchange rates, households with age and retirement, saved scenarios and side-by-side comparisons, and moving the simulation into a Web Worker for much larger populations.
