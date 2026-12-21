@@ -1,4 +1,5 @@
 import type { Economy, MacroSnapshot } from "./economy.ts";
+import { parties } from "./politics.ts";
 
 /**
  * Turns the numbers into a short plain-English account of what just happened
@@ -39,22 +40,30 @@ const change = (a: number, b: number) => (a > 0 ? b / a - 1 : 0);
 
 /** The first clause of an event, e.g. "Recession" or "Income tax set to 30%". */
 function shortEvent(text: string): string {
-  return text.replace(/^Scenario started: /, "").split(/[:.](?:\s|$)/)[0];
+  if (text.startsWith("Election: ")) return `Election, ${text.slice(10).split(/[.,](?:\s|$)/)[0]}`;
+  const t = text.replace(/^(Scenario started|Politics): /, "");
+  return t.charAt(0).toUpperCase() + t.slice(1).split(/[:.,](?:\s|$)/)[0];
 }
+
+/** A governing party's routine reactions don't reset the story's starting point; elections and your changes do. */
+const isRoutine = (text: string) => text.startsWith("Government: ");
 
 export function tellStory(e: Economy): Story {
   const h = e.history;
   const now = e.month;
   const target = e.policy.inflationTarget;
-  const latest = e.events[e.events.length - 1];
+  const latest = [...e.events].reverse().find((ev) => !isRoutine(ev.text));
+  const newest = e.events[e.events.length - 1];
 
-  if (latest && latest.month === now) {
+  if (newest && newest.month === now) {
+    const text = newest.text.replace(/^(Scenario started|Politics|Government|Election): /, "");
+    const byYou = !/^(Government|Election): /.test(newest.text);
     return {
       headline: "Something just changed",
       tone: "calm",
       period: "Right now",
       sentences: [
-        `You just made a change: ${latest.text.replace(/^Scenario started: /, "")}`,
+        byYou ? `You just made a change: ${text}` : `Just now: ${text.charAt(0).toUpperCase() + text.slice(1)}`,
         "Nothing has happened yet because no time has passed. Press Run (or +1 year) and this panel will explain what follows.",
       ],
     };
@@ -249,6 +258,9 @@ export function tellStory(e: Economy): Story {
     sentences.push(`Bank lending to firms grew by ${pct(loans, 0)}. Credit booms like this often come before a bust.`);
   }
 
+  // ---- politics
+  sentences.push(...politicsSentences(e));
+
   // ---- headline
   const hot = infl > target + 0.02;
   const cold = infl < target - 0.02;
@@ -291,4 +303,50 @@ function when(month: number, from: number): string {
 function joinList(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+const share = (v: number) => `${Math.round(v * 100)}%`;
+
+function inMonths(m: number): string {
+  if (m < 12) return `${m} month${m === 1 ? "" : "s"}`;
+  const y = Math.floor(m / 12);
+  const r = m % 12;
+  return `${y} year${y === 1 ? "" : "s"}${r ? ` and ${r} month${r === 1 ? "" : "s"}` : ""}`;
+}
+
+/** Who governs, what voters think and what the government is up to. */
+function politicsSentences(e: Economy): string[] {
+  const pol = e.politics;
+  const out: string[] = [];
+  const unhappy = pol.grievance ? ` People are most unhappy about ${pol.grievance}.` : "";
+  if (e.policy.government === "you") {
+    if (pol.approval < 0.4) out.push(`Only ${share(pol.approval)} of people like how the country is being run.${unhappy}`);
+    else if (pol.approval > 0.6) out.push(`${share(pol.approval)} of people approve of how the country is being run.`);
+    return out;
+  }
+  const you = pol.incumbent === "you";
+  const who = you ? "You govern" : `The ${parties[pol.incumbent as keyof typeof parties].name} governs`;
+  const verdict = pol.approval >= 0.5 ? "win" : "lose";
+  out.push(
+    `${who}. ${share(pol.approval)} of voters would back ${you ? "you" : "it"} at an election today, so ${you ? "you" : "it"} would ${verdict}. ` +
+      `The next election is in ${inMonths(pol.monthsToElection)}.${unhappy}`,
+  );
+  if (!you) {
+    const name = `the ${parties[pol.incumbent as keyof typeof parties].name}`;
+    const doing: Record<string, string> = {
+      stimulus: `With many people out of work, ${name} is spending more to create jobs.`,
+      austerity: `Worried about the debt, ${name} is cutting spending and raising taxes, which slows the economy for a while.`,
+      cooling: `With prices rising fast, ${name} is trimming spending to cool things down.`,
+      giveaway: `Behind in the polls with an election close, ${name} is cutting taxes and spending more to win voters over. Governments often do this, and it can overheat the economy.`,
+    };
+    if (doing[pol.stance]) out.push(doing[pol.stance]);
+  }
+  if (pol.ratePressure(e) > 0 && e.policy.taylorRule) {
+    out.push(
+      "The central bank isn't independent, so the government is pushing it to keep interest rates low" +
+        (pol.monthsToElection <= 18 ? " ahead of the vote" : "") +
+        ". Cheap borrowing feels good now but tends to push prices up later.",
+    );
+  }
+  return out;
 }

@@ -1,6 +1,7 @@
 import "./styles.css";
-import { defaultConfig, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
+import { defaultConfig, type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import { Economy, type MacroSnapshot, type ShockKind } from "../sim/economy.ts";
+import { parties, type PartyId } from "../sim/politics.ts";
 import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type Scenario } from "../sim/scenarios.ts";
 import { lorenz } from "../sim/stats.ts";
 import { tellStory } from "../sim/story.ts";
@@ -71,13 +72,19 @@ interface SliderDef {
   manualOnly?: boolean;
   /** Shown only when the Taylor rule is on. */
   ruleOnly?: boolean;
+  /** Set by the governing party when parties run the government. */
+  govControlled?: boolean;
 }
 
+const noneOr = (f: (v: number) => string) => (v: number) => (v === 0 ? "None" : f(v));
 const fiscal: SliderDef[] = [
-  { key: "incomeTax", label: "Income tax", min: 0, max: 0.6, step: 0.01, format: pct0, help: "Flat tax on wages and dividends." },
-  { key: "corporateTax", label: "Corporate tax", min: 0, max: 0.5, step: 0.01, format: pct0, help: "Tax on firm profits." },
-  { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Real purchases as a share of potential output." },
-  { key: "benefitReplacement", label: "Unemployment benefit", min: 0, max: 1, step: 0.05, format: pct0, help: "As a share of the average wage." },
+  { key: "incomeTax", label: "Income tax", min: 0, max: 0.6, step: 0.01, format: pct0, help: "Tax on wages (above the allowance) and dividends.", govControlled: true },
+  { key: "taxFreeAllowance", label: "Tax-free allowance", min: 0, max: 1, step: 0.05, format: noneOr((v) => `${Math.round(v * 100)}% of avg pay`), help: "Monthly pay below this isn't taxed.", govControlled: true },
+  { key: "corporateTax", label: "Corporate tax", min: 0, max: 0.5, step: 0.01, format: pct0, help: "Tax on firm profits.", govControlled: true },
+  { key: "wealthTax", label: "Wealth tax", min: 0, max: 0.05, step: 0.0025, format: noneOr((v) => `${(v * 100).toFixed(2).replace(/0$/, "")}% a year`), help: "On savings above three months' pay.", govControlled: true },
+  { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Real purchases as a share of potential output.", govControlled: true },
+  { key: "benefitReplacement", label: "Unemployment benefit", min: 0, max: 1, step: 0.05, format: pct0, help: "As a share of the average wage.", govControlled: true },
+  { key: "basicIncome", label: "Basic income", min: 0, max: 0.5, step: 0.05, format: noneOr((v) => `${Math.round(v * 100)}% of avg pay`), help: "Paid to everyone every month.", govControlled: true },
 ];
 const monetary: SliderDef[] = [
   { key: "inflationTarget", label: "Inflation target", min: 0, max: 0.08, step: 0.005, format: pct1, help: "What the central bank aims for.", ruleOnly: true },
@@ -86,7 +93,7 @@ const monetary: SliderDef[] = [
   { key: "fixedRate", label: "Policy rate (manual)", min: 0, max: 0.15, step: 0.0025, format: pct1, help: "Set the rate yourself.", manualOnly: true },
 ];
 const markets: SliderDef[] = [
-  { key: "minimumWagePct", label: "Minimum wage", min: 0, max: 1.3, step: 0.05, format: (v) => (v === 0 ? "None" : `${Math.round(v * 100)}% of avg`), help: "Set relative to today's average wage, then fixed in money terms." },
+  { key: "minimumWagePct", label: "Minimum wage", min: 0, max: 1.3, step: 0.05, format: (v) => (v === 0 ? "None" : `${Math.round(v * 100)}% of avg`), help: "Set relative to today's average wage, then fixed in money terms.", govControlled: true },
   { key: "capitalRequirement", label: "Bank capital requirement", min: 0.02, max: 0.4, step: 0.01, format: pct0, help: "Equity banks must hold per loan. Higher = safer but less credit." },
   { key: "loanSpread", label: "Loan spread", min: 0, max: 0.1, step: 0.0025, format: pct1, help: "What banks charge firms above the policy rate." },
   { key: "confidence", label: "Household confidence", min: 0.7, max: 1.2, step: 0.01, format: (v) => v.toFixed(2), help: "Multiplies how much households want to spend." },
@@ -108,6 +115,7 @@ function buildSliders(container: HTMLElement, defs: SliderDef[]): void {
     wrap.className = "slider";
     if (d.manualOnly) wrap.dataset.manualOnly = "1";
     if (d.ruleOnly) wrap.dataset.ruleOnly = "1";
+    if (d.govControlled) wrap.dataset.govControlled = "1";
     const value = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
     const help = sliderHelp[d.key];
     wrap.innerHTML = `<span class="slider-head"><span>${d.label}${help ? tipIcon(help, d.label) : ""}</span><output>${d.format(value)}</output></span>
@@ -147,6 +155,11 @@ function applySlider(d: SliderDef, v: number): void {
 }
 
 function syncSlidersFromPolicy(): void {
+  // A governing party moves the minimum wage with average pay, so read it back as a share.
+  if (economy.policy.government === "parties") {
+    const avg = avgWageOffer();
+    minimumWagePct = avg > 0 ? Math.round((economy.policy.minimumWage / avg) * 20) / 20 : 0;
+  }
   for (const defs of [fiscal, monetary, markets]) {
     for (const d of defs) {
       const input = sliderInputs.get(d.key)!;
@@ -158,6 +171,22 @@ function syncSlidersFromPolicy(): void {
   const taylor = $<HTMLInputElement>("taylor");
   taylor.checked = economy.policy.taylorRule;
   updateRuleVisibility();
+  updateGovLock();
+}
+
+/** When parties run the government, their sliders are read-only and follow what the party does. */
+function updateGovLock(): void {
+  const locked = economy.policy.government === "parties";
+  document.querySelectorAll<HTMLElement>("[data-gov-controlled]").forEach((el) => {
+    el.classList.toggle("locked", locked);
+    el.querySelector("input")!.disabled = locked;
+  });
+  const note = $("fiscal-locked");
+  note.hidden = !locked;
+  const inc = economy.politics.incumbent;
+  if (locked && inc !== "you") {
+    note.textContent = `The ${parties[inc].name} sets these, and the minimum wage, while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
+  }
 }
 
 function updateRuleVisibility(): void {
@@ -235,6 +264,17 @@ const macroDefs: MacroChartDef[] = [
     series: [
       { label: "Wealth Gini", color: "--series-1", get: (s) => s.wealthGini },
       { label: "Income Gini", color: "--series-2", get: (s) => s.incomeGini, smooth: 3 },
+    ],
+  },
+  {
+    title: "Public mood",
+    subtitle: "Who would back the government, and the left-right split, in polls each month.",
+    format: (v) => pct(v, 0),
+    includeZero: true,
+    series: [
+      { label: "Back the government", color: "--series-1", get: (s) => s.approval },
+      { label: "Prefer the Fairness Party", color: "--series-2", get: (s) => s.fairnessShare },
+      { label: "50%", color: "--text-secondary", get: () => 0.5, dashed: true },
     ],
   },
   {
@@ -320,10 +360,126 @@ function renderKpis(): void {
     { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
     { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: `deficit ${pct(avg("deficitToGdp", n - 12, n))} of GDP` },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
+    { label: "Approval", value: pct(s.approval, 0), note: approvalNote() },
   ];
   $("kpis").innerHTML = tiles
     .map((t) => `<div class="kpi"><span class="kpi-label">${t.label}${kpiHelp[t.label] ? tipIcon(kpiHelp[t.label], t.label) : ""}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
     .join("");
+}
+
+function approvalNote(): string {
+  const pol = economy.politics;
+  if (economy.policy.government === "you") return "back how things are run";
+  const who = pol.incumbent === "you" ? "You" : parties[pol.incumbent].name.replace(" Party", "");
+  return `${who} govern${pol.incumbent === "you" ? "" : "s"} · vote in ${duration(pol.monthsToElection)}`;
+}
+
+/** "2y 3m" style duration. */
+function duration(months: number): string {
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  if (y === 0) return `${m}m`;
+  return m === 0 ? `${y}y` : `${y}y ${m}m`;
+}
+
+// ------------------------------------------------------------ politics
+
+const partyColor: Record<PartyId, string> = { fairness: "var(--series-2)", enterprise: "var(--series-1)" };
+
+function partyChip(id: PartyId | "you"): string {
+  if (id === "you") return `<span class="party-chip" style="--c: var(--series-3)">You</span>`;
+  return `<span class="party-chip" style="--c: ${partyColor[id]}">${parties[id].name}</span>`;
+}
+
+function buildPartyCards(): void {
+  const row = (label: string, v: string) => `<li>${label}: ${v}</li>`;
+  $("party-cards").innerHTML = (Object.keys(parties) as PartyId[])
+    .map((id) => {
+      const p = parties[id];
+      const t = p.platform;
+      return `<div class="party-card">${partyChip(id)}<p>${p.leaning === "left" ? "Left-leaning." : "Right-leaning."} ${p.pitch}</p><ul>
+        ${row("Income tax", pct0(t.incomeTax))}${row("Corporate tax", pct0(t.corporateTax))}${row("Government spending", pct0(t.govSpendingShare))}
+        ${row("Unemployment benefit", pct0(t.benefitReplacement))}${row("Minimum wage", t.minimumWagePct ? `${pct0(t.minimumWagePct)} of avg pay` : "none")}
+        ${row("Tax-free allowance", t.taxFreeAllowance ? `${pct0(t.taxFreeAllowance)} of avg pay` : "none")}${row("Wealth tax", t.wealthTax ? `${(t.wealthTax * 100).toFixed(1)}% a year` : "none")}
+        ${row("In a slump", `raises spending by ${pct0(p.stimulus)} of output`)}${row("Cuts back when debt passes", `${pct0(p.debtLimit)} of GDP`)}
+      </ul></div>`;
+    })
+    .join("");
+}
+
+function renderPolitics(): void {
+  const pol = economy.politics;
+  const p = economy.policy;
+  $<HTMLSelectElement>("gov-mode").value = p.government;
+  $<HTMLSelectElement>("election-every").value = String(p.electionEvery);
+  $<HTMLInputElement>("cb-independent").checked = p.independentCentralBank;
+  $("election-every-label").hidden = p.government === "you";
+  ($("cb-independent").closest(".toggle") as HTMLElement).hidden = p.government !== "parties";
+  $("cb-independent").closest(".politics-row")!.toggleAttribute("hidden", p.government === "you");
+
+  const meter = (label: string, v: number) =>
+    `<div class="approval"><div class="approval-head"><span>${label}</span><b>${pct(v, 0)}</b></div><div class="meter${v < 0.5 ? " losing" : ""}"><span style="width:${(v * 100).toFixed(1)}%"></span></div></div>`;
+  const complaint = pol.grievance ? `<div class="muted">Biggest complaint: ${pol.grievance}.</div>` : "";
+  if (p.government === "you") {
+    setHtml($("politics-status"), meter("People who like how things are run", pol.approval) + complaint);
+    return;
+  }
+  const inc = pol.incumbent;
+  const doing: Record<string, string> = {
+    stimulus: "Spending more to fight unemployment.",
+    austerity: "Cutting spending and raising taxes to bring debt down.",
+    cooling: "Trimming spending to cool inflation.",
+    giveaway: "Cutting taxes and spending more to win the coming election.",
+    platform: "Carrying out its plans.",
+  };
+  const last = pol.elections[pol.elections.length - 1];
+  const lastLine = last
+    ? `<div class="muted">Last election ${duration(economy.month - last.month)} ago: ${last.winner === last.incumbent ? "re-elected" : "change of government"} (${pct(last.winner === last.incumbent ? last.incumbentShare : 1 - last.incumbentShare, 0)} of the vote).</div>`
+    : "";
+  setHtml($("politics-status"), `
+    <div class="gov-line">Governing: ${partyChip(inc)} <span class="muted">for ${duration(pol.monthsInOffice)}</span></div>
+    ${inc !== "you" ? `<div class="muted">${doing[pol.stance]}</div>` : ""}
+    ${meter(`Would vote for ${inc === "you" ? "you" : "them"} today${pol.approval >= 0.5 ? " (would win)" : " (would lose)"}`, pol.approval)}
+    ${complaint}
+    <div class="gov-line">Next election in <b>${duration(pol.monthsToElection)}</b></div>
+    ${lastLine}
+    <div class="actions"><button type="button" id="hold-election" data-tip="${escapeAttr(controlHelp["hold-election"])}">Hold an election now</button></div>`);
+}
+
+/** Replace an element's HTML only when it changed, so hovering a tooltip inside it isn't interrupted every tick. */
+const shownHtml = new WeakMap<HTMLElement, string>();
+function setHtml(el: HTMLElement, html: string): void {
+  if (shownHtml.get(el) === html) return;
+  shownHtml.set(el, html);
+  el.innerHTML = html;
+}
+
+function wirePolitics(): void {
+  buildPartyCards();
+  $("politics-status").addEventListener("click", (ev) => {
+    if (!(ev.target as HTMLElement).closest("#hold-election")) return;
+    economy.politics.holdElection(economy);
+    syncSlidersFromPolicy();
+    render();
+  });
+  $<HTMLSelectElement>("gov-mode").addEventListener("change", (ev) => {
+    economy.setGovernment((ev.target as HTMLSelectElement).value as GovernmentMode);
+    syncSlidersFromPolicy();
+    render();
+  });
+  $<HTMLSelectElement>("election-every").addEventListener("change", (ev) => {
+    const months = Number((ev.target as HTMLSelectElement).value);
+    economy.setPolicy({ electionEvery: months });
+    economy.politics.monthsToElection = Math.min(economy.politics.monthsToElection, months);
+    economy.log(`Elections now every ${months / 12} years.`);
+    render();
+  });
+  $<HTMLInputElement>("cb-independent").addEventListener("change", (ev) => {
+    const on = (ev.target as HTMLInputElement).checked;
+    economy.setPolicy({ independentCentralBank: on });
+    economy.log(on ? "The central bank becomes independent again." : "The central bank loses its independence: the government can lean on it.");
+    render();
+  });
 }
 
 /** History from month 0 on (the burn-in's last year is kept only for year-on-year maths). */
@@ -436,6 +592,10 @@ function renderStory(): void {
 
 function render(): void {
   $("clock").textContent = monthLabel(economy.month);
+  // A governing party (or an election you lost) changes policy by itself.
+  if (economy.policy.government === "parties") syncSlidersFromPolicy();
+  else updateGovLock();
+  renderPolitics();
   renderStory();
   renderKpis();
   renderMacro();
@@ -526,6 +686,8 @@ function attachControlTips(): void {
   }
   $("taylor-tip").innerHTML = tipIcon(controlHelp.taylor, "automatic interest rates");
   delete $("taylor").dataset.tip;
+  $("cb-tip").innerHTML = tipIcon(controlHelp["cb-independent"], "independent central bank");
+  delete $("cb-independent").dataset.tip;
   const shocks = shockHelp(modelModes[mode].shockScale ?? 1);
   document.querySelectorAll<HTMLButtonElement>("[data-shock]").forEach((b) => {
     const text = shocks[b.dataset.shock!];
@@ -562,6 +724,11 @@ const tourSteps: TourStep[] = [
     target: "#fiscal-section",
     title: "Change the rules yourself",
     text: "Drag these sliders to set taxes, government spending and interest rates. Every control has a <b>?</b> that says what it does.",
+  },
+  {
+    target: "#politics-section",
+    title: "Bring in politics",
+    text: "By default you run the country. Switch <b>Who runs the government</b> to let voters sack you at elections, or to hand power to two parties that take turns. Every household votes on its own job, income and views, and the winners change the sliders themselves.",
   },
   {
     target: "#shock-section",
@@ -697,6 +864,7 @@ function boot(): void {
   buildMicroCharts();
   pickHouseholds();
   wireZoom();
+  wirePolitics();
 
   $("play").addEventListener("click", () => setRunning(!running));
   $("step").addEventListener("click", () => advance(1));

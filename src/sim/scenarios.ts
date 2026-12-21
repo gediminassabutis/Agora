@@ -96,6 +96,49 @@ export const scenarios: Scenario[] = [
       e.log("Scenario started: Austerity. Spending cut to 15% of output, income tax up to 25%.");
     },
   },
+  {
+    id: "fairnessWins",
+    title: "Left-leaning government",
+    summary: "The Fairness Party wins power.",
+    intro: () =>
+      "The Fairness Party wins an election and takes over. Over the next year it raises taxes on pay and profits, spends more, raises benefits, brings in a minimum wage and a tax-free allowance, and taxes the biggest savers. Voters get their say at an election two and a half years from now.",
+    watch:
+      "Watch income inequality narrow and public spending rise. Then see whether jobs and growth hold up with higher taxes, and what voters make of it at the next election.",
+    apply(e) {
+      e.setGovernment("parties", "fairness");
+      e.politics.monthsToElection = 30;
+      e.log("Scenario started: Left-leaning government. The Fairness Party takes office.");
+    },
+  },
+  {
+    id: "enterpriseWins",
+    title: "Right-leaning government",
+    summary: "The Enterprise Party wins power.",
+    intro: () =>
+      "The Enterprise Party wins an election and takes over. Over the next year it cuts taxes on pay and profits, shrinks public spending and benefits, and scraps any minimum wage. Voters get their say at an election two and a half years from now.",
+    watch:
+      "Watch take-home pay and profits rise while public spending falls. Then see what happens to jobs, inequality and government debt, and whether voters keep the party in.",
+    apply(e) {
+      e.setGovernment("parties", "enterprise");
+      e.politics.monthsToElection = 30;
+      e.log("Scenario started: Right-leaning government. The Enterprise Party takes office.");
+    },
+  },
+  {
+    id: "electionCycle",
+    title: "Politicians control rates",
+    summary: "The government leans on the central bank before an election.",
+    intro: () =>
+      "The central bank loses its independence and an election is 15 months away. The government pushes for cheap borrowing to make voters feel good before the vote.",
+    watch:
+      "Watch interest rates fall below what the central bank would normally choose, jobs and spending pick up before the election, and then inflation climb after it. Economists call this the political business cycle.",
+    apply(e) {
+      e.setPolicy({ independentCentralBank: false });
+      e.setGovernment("parties");
+      e.politics.monthsToElection = 15;
+      e.log("Scenario started: Politicians control rates. The central bank loses its independence 15 months before an election.");
+    },
+  },
 ];
 
 /** Months of normal life simulated before the scenario starts, so the charts show a "before". */
