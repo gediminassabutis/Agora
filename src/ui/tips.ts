@@ -39,7 +39,7 @@ export function installTips(): void {
   document.addEventListener("mouseover", (e) => {
     const el = target(e);
     if (el && el !== current) show(el);
-    else if (!el && current && !current.contains(document.activeElement)) hide();
+    else if (!el && current && !current.matches(":focus-visible")) hide();
   });
   document.addEventListener("focusin", (e) => {
     const el = target(e);
