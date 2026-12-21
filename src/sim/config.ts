@@ -102,7 +102,26 @@ export interface PolicyConfig {
   maxLeverage: number;
   /** Household confidence multiplier on consumption (1 = normal). */
   confidence: number;
+  /** Monthly pay below this share of the average wage is not taxed (0 = none). */
+  taxFreeAllowance: number;
+  /** Annual tax on household savings above three months of average pay. */
+  wealthTax: number;
+  /** Monthly payment to every household, as a share of the average wage (0 = none). */
+  basicIncome: number;
+  /**
+   * Who sets taxes and spending:
+   * - "you": the dashboard user, no elections;
+   * - "youElected": the user, but voters can throw them out at an election;
+   * - "parties": two parties take turns, chosen by voters, and run policy themselves.
+   */
+  government: GovernmentMode;
+  /** If false, the government leans on the central bank to keep rates low before elections. */
+  independentCentralBank: boolean;
+  /** Months between elections. */
+  electionEvery: number;
 }
+
+export type GovernmentMode = "you" | "youElected" | "parties";
 
 export interface SimConfig {
   structural: StructuralConfig;
@@ -164,6 +183,12 @@ export const defaultPolicy: PolicyConfig = {
   capitalRequirement: 0.08,
   maxLeverage: 6,
   confidence: 1,
+  taxFreeAllowance: 0,
+  wealthTax: 0,
+  basicIncome: 0,
+  government: "you",
+  independentCentralBank: true,
+  electionEvery: 48,
 };
 
 export function defaultConfig(overrides?: {

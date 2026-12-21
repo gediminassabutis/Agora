@@ -9,7 +9,7 @@ Everything runs in the browser. There is no server.
 New to economics? The dashboard is built to be picked up without any background:
 
 - **Guided tour** on your first visit (replay it from the **Tour** button) walks through the page in ten short steps.
-- **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom and Austerity. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
+- **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom, Austerity, a left-leaning or right-leaning government taking power, and politicians taking control of interest rates before an election. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
@@ -17,7 +17,13 @@ New to economics? The dashboard is built to be picked up without any background:
 For everyone:
 
 - **Run the economy** month by month or year by year, choosing how many months pass per tick (Speed) and how often a tick happens in real time (Tick every: fast, 0.5, 1, 2 or 4 seconds). Pause any time with **Pause**, the space bar, or the Pause button in the zoom-in panel, and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
-- **Change policy live**: income and corporate tax, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements and loan spreads.
+- **Politics**: choose who runs the government.
+  - **You decide** (the default): you set every lever and nobody votes. A poll still shows how many people like how things are run, and their biggest complaint.
+  - **You, facing elections**: you still set the levers, but every 3, 4 or 5 years voters decide. Lose, and the opposition party takes over and runs policy itself.
+  - **Two parties, chosen by voters**: the left-leaning Fairness Party and the right-leaning Enterprise Party take turns. Each moves the levers gradually toward its own platform, spends more in a slump, cuts back when debt passes its limit, trims spending when inflation runs hot, and hands out tax cuts when it trails in the polls before an election.
+  - Untick **Independent central bank** and the governing party leans on the central bank to keep rates low, hardest in the 18 months before a vote: a boom before the election, higher inflation after (the political business cycle).
+  - Voting is agent-based: each household judges the government on its own job and real income, on unemployment, inflation and growth, and on how close each side's policies are to its own views (richer households lean towards lower taxes, the unemployed towards more support). The **Public mood** chart and **Approval** tile show the polls, and the story panel explains who governs, what they're doing and why.
+- **Change policy live**: income and corporate tax, a tax-free allowance, a wealth tax on larger savings, a basic income for everyone, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements and loan spreads.
 - **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
 - **Zoom in on one firm or household**: click a row in the firm or household table, a dot in the firm chart, or look one up by number. A side panel shows how that agent is doing in plain words and in charts tracked month by month, and lets you change it while the economy runs:
   - a firm's productivity, a fixed markup or a fixed wage offer (untick to hand the decision back to the firm), a cash grant or levy, or forgiving its bank debt; jump from a firm to any of its workers;
@@ -49,13 +55,13 @@ Each run starts with a five-year burn-in so you begin from a settled economy rat
 npm install
 npm run dev        # dashboard at http://localhost:5173
 npm test           # accounting, reproducibility, and "policy moves things the right way" tests
-npm run sim -- 30  # 30 years headless, printed as a yearly table (optional: seed, then dramatic|realistic)
+npm run sim -- 30  # 30 years headless, printed as a yearly table (optional: seed, dramatic|realistic, you|youElected|parties, cb-captured)
 npm run build      # static site in dist/
 ```
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `politics.ts` voters, elections and the two parties.
 - `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household.
 - `tests/`: Vitest suites.
 

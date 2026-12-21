@@ -6,7 +6,8 @@ import {
   type Government,
   type Household,
 } from "./agents.ts";
-import type { PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
+import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
+import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
 import { gini, mean, topShare } from "./stats.ts";
 
@@ -49,6 +50,10 @@ export interface MacroSnapshot {
   /** Productivity-adjusted output vs. trend potential (1 = at potential). */
   outputGap: number;
   avgMarkup: number;
+  /** Share of households who would back the government at an election today. */
+  approval: number;
+  /** Share who prefer the Fairness Party to the Enterprise Party. */
+  fairnessShare: number;
 }
 
 export type ShockKind =
@@ -91,6 +96,8 @@ export class Economy {
   bank: Bank;
   government: Government;
   centralBank: CentralBank;
+  /** Voters, elections and (optionally) parties that run policy. */
+  politics: Politics;
 
   history: MacroSnapshot[] = [];
   events: EventLogEntry[] = [];
@@ -116,6 +123,7 @@ export class Economy {
     this.centralBank = { rate: this.policy.neutralRate + this.policy.inflationTarget };
 
     this.createAgents();
+    this.politics = new Politics(this.structural.seed, this.structural.households, this.policy.government, this.policy.electionEvery);
     this.totalSkill = this.households.reduce((s, h) => s + h.skill, 0);
     this.initialCashTotal = this.totalCash();
     this.history.push(this.snapshot(0, 0, 0, 0, 0, 0));
@@ -127,6 +135,7 @@ export class Economy {
       this.history = this.history.slice(-13).map((s) => ({ ...s, month: s.month - offset }));
       this.month = 0;
       this.events = [];
+      this.politics.elections = this.politics.elections.map((r) => ({ ...r, month: r.month - offset }));
     }
   }
 
@@ -292,6 +301,7 @@ export class Economy {
 
     // 3. Production and wages.
     let wagesPaid = 0;
+    const allowance = p.taxFreeAllowance * avgWagePrev;
     for (const f of this.firms) {
       f.output = f.labour * f.productivity;
       f.inventory = f.inventory * 0.98 + f.output;
@@ -306,7 +316,7 @@ export class Economy {
         wagesPaid += paid;
         h.wage = paid;
         h.income += paid;
-        const tax = this.pay(h, gov, paid * p.incomeTax);
+        const tax = this.pay(h, gov, Math.max(0, paid - allowance) * p.incomeTax);
         gov.taxes += tax;
         h.income -= tax;
       }
@@ -322,6 +332,15 @@ export class Economy {
         gov.benefits += benefit;
         h.income += benefit;
         h.monthsUnemployed++;
+      }
+    }
+    // Basic income: the same payment to everyone, in or out of work.
+    if (p.basicIncome > 0) {
+      const ubi = p.basicIncome * avgWagePrev;
+      for (const h of this.households) {
+        this.pay(gov, h, ubi, true);
+        gov.benefits += ubi;
+        h.income += ubi;
       }
     }
 
@@ -341,6 +360,7 @@ export class Economy {
     this.bankDividends(dividendPool);
     this.distributeDividends(dividendPool);
     this.exitsAndEntries();
+    if (p.wealthTax > 0) this.collectWealthTax(avgWagePrev);
 
     // 8. Technology.
     const g = s.productivityGrowth;
@@ -355,6 +375,10 @@ export class Economy {
 
     const snap = this.snapshot(this.month, wagesPaid, hhSpent, govSpent, invSpent, prev.priceLevel);
     this.history.push(snap);
+    // Voters react to the month, elections are held, and a governing party adjusts policy for next month.
+    this.politics.update(this, snap);
+    snap.approval = this.politics.approval;
+    snap.fairnessShare = this.politics.fairnessShare;
     return snap;
   }
 
@@ -375,7 +399,9 @@ export class Economy {
       p.neutralRate +
       pi +
       (p.taylorInflationWeight - 1) * (pi - p.inflationTarget) -
-      p.taylorUnemploymentWeight * (prev.unemployment - p.naturalUnemployment);
+      p.taylorUnemploymentWeight * (prev.unemployment - p.naturalUnemployment) -
+      // A central bank that isn't independent gets leaned on to keep rates low.
+      this.politics.ratePressure(this);
     // Smooth toward target; zero lower bound.
     const next = 0.85 * this.centralBank.rate + 0.15 * target;
     this.centralBank.rate = Math.max(0, Math.min(0.2, next));
@@ -703,6 +729,16 @@ export class Economy {
     f.idleMonths = f.workers.length === 0 ? f.idleMonths + 1 : 0;
   }
 
+  /** Annual tax on savings above three months of average pay, collected monthly. */
+  private collectWealthTax(avgWage: number): void {
+    const threshold = 3 * avgWage;
+    const rate = this.policy.wealthTax / 12;
+    const gov = this.government;
+    for (const h of this.households) {
+      if (h.cash > threshold) gov.taxes += this.pay(h, gov, (h.cash - threshold) * rate);
+    }
+  }
+
   private bankDividends(pool: { cash: number }): void {
     const b = this.bank;
     const equity = bankEquity(b);
@@ -923,6 +959,16 @@ export class Economy {
     }
   }
 
+  /** Change who runs the government (the dashboard's Politics switch). `party` forces which party takes office. */
+  setGovernment(mode: GovernmentMode, party?: PartyId): void {
+    this.setPolicy({ government: mode });
+    this.politics.setMode(this, mode, party);
+  }
+
+  averageWageOffer(): number {
+    return mean(this.firms.map((f) => f.wageOffer));
+  }
+
   log(text: string): void {
     this.events.push({ month: this.month, text });
   }
@@ -996,6 +1042,8 @@ export class Economy {
       inventories,
       outputGap: potential > 0 ? output / potential - 1 : 0,
       avgMarkup: markupSum / firms.length,
+      approval: this.politics?.approval ?? 0.5,
+      fairnessShare: this.politics?.fairnessShare ?? 0.5,
     };
   }
 }

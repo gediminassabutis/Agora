@@ -53,9 +53,36 @@
           <p class="section-help">New to economics? Pick one. We start a fresh economy, play two normal years, then make the change and play three more so you can watch what happens.</p>
           <div id="scenarios" class="scenarios"></div>
         </section>
+        <section id="politics-section">
+          <h2>Politics</h2>
+          <p class="section-help">Who sets taxes and spending, and what voters think of it.</p>
+          <label class="field" id="gov-mode-label">Who runs the government
+            <select id="gov-mode">
+              <option value="you">You decide (no elections)</option>
+              <option value="youElected">You, facing elections</option>
+              <option value="parties">Two parties, chosen by voters</option>
+            </select>
+          </label>
+          <div class="politics-row">
+            <label class="inline" id="election-every-label">Election every
+              <select id="election-every">
+                <option value="36">3 years</option>
+                <option value="48" selected>4 years</option>
+                <option value="60">5 years</option>
+              </select>
+            </label>
+            <span class="toggle"><label><input type="checkbox" id="cb-independent" checked /> Independent central bank</label><span id="cb-tip"></span></span>
+          </div>
+          <div id="politics-status" class="politics-status" aria-live="polite"></div>
+          <details class="parties">
+            <summary>What the two parties want</summary>
+            <div id="party-cards"></div>
+          </details>
+        </section>
         <section id="fiscal-section">
           <h2>Fiscal policy</h2>
-          <p class="section-help">What the government taxes and spends.</p>
+          <p class="section-help">What the government taxes and spends, and how it shares money out.</p>
+          <p id="fiscal-locked" class="locked-note" hidden></p>
           <div id="fiscal"></div>
         </section>
         <section>

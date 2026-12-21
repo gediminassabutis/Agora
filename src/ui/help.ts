@@ -25,6 +25,12 @@ export const sliderHelp: Record<string, string> = {
     "How much of its own money a bank must put up for every loan it makes. Higher makes banks safer, but they lend less to businesses.",
   loanSpread:
     "The extra interest banks charge businesses on top of the central bank's rate. Higher makes it more expensive for firms to borrow and grow.",
+  taxFreeAllowance:
+    "Pay below this amount each month is not taxed, measured against an average pay packet. It makes tax fairer for low earners (they keep more of each pound), but the government collects less unless the tax rate rises.",
+  wealthTax:
+    "A yearly tax on savings above three months of average pay, so only the best-off savers pay it. Most of the gap between rich and poor in this model comes from who owns the firms, so this narrows it only a little.",
+  basicIncome:
+    "A payment every household gets each month, in work or not, compared with an average pay packet. It gives everyone a floor and narrows the income gap, but it is expensive, and more spending also means more profit for the people who own firms.",
   confidence:
     "How upbeat households feel about the future. 1.00 is normal. Below 1 people worry and save more; above 1 they spend more freely.",
 };
@@ -41,6 +47,12 @@ export const controlHelp: Record<string, string> = {
   taylor:
     "When ticked, the central bank sets interest rates automatically: up when prices rise too fast, down when people lose their jobs. Untick it to set the rate yourself.",
   "tour-btn": "Show the short guided tour again.",
+  "gov-mode-label":
+    "You decide: you set taxes and spending yourself, and nobody votes. You, facing elections: you still set them, but every few years there is an election, and if you lose, the other side takes over and runs things itself. Two parties, chosen by voters: a left-leaning and a right-leaning party take turns, chosen by voters, and each sets policy its own way and reacts to slumps, debt and the polls.",
+  "election-every-label": "How often voters choose the government. Shorter terms make governments more nervous about the polls.",
+  "cb-independent":
+    "When ticked, the central bank sets interest rates without listening to politicians, as in most rich countries today. Untick it and the governing party leans on it to keep rates low, especially before an election: a boom before the vote, higher prices after.",
+  "hold-election": "Ask voters right now instead of waiting for the next scheduled election.",
   mode: "Realistic: people and firms adjust gradually and shocks are moderate, closer to real economies. Dramatic: everything reacts fast and hard, so cause and effect are big and easy to see. Changing this starts a fresh economy.",
 };
 
@@ -65,6 +77,8 @@ export const kpiHelp: Record<string, string> = {
     "The interest rate set by the central bank. It feeds into every loan and savings account: higher rates cool the economy, lower rates heat it up.",
   "Debt / GDP":
     "Everything the government owes, compared with one year of the economy's output. It rises whenever the government spends more than it collects in tax.",
+  Approval:
+    "The share of people who would vote for whoever governs if there were an election today. Each household judges on its own job and income, on how the country is doing, and on whether the government's ideas match its own views. Above 50% means the government would win.",
   "Wealth Gini":
     "A measure of how unequal wealth is: 0 means everyone owns the same, 1 means one household owns everything.",
 };
@@ -79,5 +93,6 @@ export const chartHelp: Record<string, string> = {
   "Real wage": "What an average month's pay can actually buy, after accounting for prices.",
   "Government debt": "What the government owes, compared with a year's output. It grows when spending is higher than tax income.",
   Inequality: "How unevenly wealth and income are shared. Higher numbers mean a bigger gap between rich and poor.",
+  "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
   "Bank lending to firms": "How much firms have borrowed from the bank. Lending booms often come before a crash.",
 };
