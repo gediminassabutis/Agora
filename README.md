@@ -16,7 +16,7 @@ New to economics? The dashboard is built to be picked up without any background:
 
 For everyone:
 
-- **Run the economy** month by month or year by year and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
+- **Run the economy** month by month or year by year, choosing how many months pass per tick (Speed) and how often a tick happens in real time (Tick every: fast, 0.5, 1, 2 or 4 seconds). Pause any time with **Pause**, the space bar, or the Pause button in the zoom-in panel, and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
 - **Change policy live**: income and corporate tax, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements and loan spreads.
 - **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
 - **Zoom in on one firm or household**: click a row in the firm or household table, a dot in the firm chart, or look one up by number. A side panel shows how that agent is doing in plain words and in charts tracked month by month, and lets you change it while the economy runs:

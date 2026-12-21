@@ -18,6 +18,9 @@ interface Hooks {
   num: (v: number) => string;
   pct: (v: number, digits?: number) => string;
   shortMonth: (m: number) => string;
+  isRunning: () => boolean;
+  toggleRunning: () => void;
+  stepMonth: () => void;
 }
 
 interface TracePoint {
@@ -130,7 +133,17 @@ export class Inspector {
       if (this.built !== "household") this.buildHousehold(h);
       this.fillHousehold(h);
     }
+    this.syncTransport();
     this.drawCharts();
+  }
+
+  /** Keep the panel's Run/Pause button and clock in step with the main ones. */
+  syncTransport(): void {
+    const run = this.panel.querySelector<HTMLButtonElement>("[data-run]");
+    if (!run) return;
+    run.textContent = this.hooks.isRunning() ? "❚❚ Pause" : "▶ Run";
+    const e = this.hooks.economy();
+    this.panel.querySelector("[data-clock]")!.textContent = `Year ${Math.floor(e.month / 12)}, month ${e.month % 12}`;
   }
 
   // ------------------------------------------------------------ building
@@ -139,11 +152,19 @@ export class Inspector {
     return `<div class="insp-head">
       <div><span class="insp-kicker">Zoomed in</span><h2>${title}</h2><p class="muted">${subtitle}</p></div>
       <button type="button" class="insp-close" aria-label="Close inspector">✕</button>
+    </div>
+    <div class="insp-transport">
+      <button type="button" class="primary" data-run></button>
+      <button type="button" data-step>+1 month</button>
+      <span class="muted" data-clock></span>
     </div>`;
   }
 
   private wire(): void {
     this.panel.querySelector(".insp-close")!.addEventListener("click", () => this.close());
+    this.panel.querySelector("[data-run]")!.addEventListener("click", () => this.hooks.toggleRunning());
+    this.panel.querySelector("[data-step]")!.addEventListener("click", () => this.hooks.stepMonth());
+    this.syncTransport();
     this.panel.querySelectorAll<HTMLButtonElement>("[data-goto-firm]").forEach((b) =>
       b.addEventListener("click", () => this.open({ kind: "firm", generation: Number(b.dataset.gotoFirm) })),
     );

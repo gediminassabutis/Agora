@@ -307,7 +307,7 @@ tr.selected td { background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--
   gap: 14px;
 }
 .inspector[hidden] { display: none; }
-@media (min-width: 1200px) { body.inspecting .layout { margin-right: 420px; } }
+@media (min-width: 1200px) { body.inspecting .layout, body.inspecting .topbar { margin-right: 420px; } }
 .insp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .insp-head h2 { font-size: 20px; }
 .insp-head p { font-size: 12px; }
@@ -330,3 +330,5 @@ tr.selected td { background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--
 .insp-row input[type="number"] { width: 110px; }
 .insp-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
 .chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+.insp-transport { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.insp-transport .muted { font-size: 12px; font-variant-numeric: tabular-nums; margin-left: auto; }

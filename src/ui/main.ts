@@ -471,8 +471,14 @@ function setRunning(on: boolean): void {
     clearInterval(timer);
     timer = null;
   }
-  if (on) timer = window.setInterval(tick, 120);
+  if (on) timer = window.setInterval(tick, tickMs());
   else stopAt = null;
+  inspector.syncTransport();
+}
+
+/** Real-time gap between ticks, in milliseconds. */
+function tickMs(): number {
+  return Math.max(20, Number($<HTMLSelectElement>("tick-rate").value) || 120);
 }
 
 function currentSeed(): number {
@@ -624,6 +630,9 @@ const inspector = new Inspector({
   num,
   pct,
   shortMonth,
+  isRunning: () => running,
+  toggleRunning: () => setRunning(!running),
+  stepMonth: () => advance(1),
 });
 
 function wireZoom(): void {
@@ -691,6 +700,22 @@ function boot(): void {
 
   $("play").addEventListener("click", () => setRunning(!running));
   $("step").addEventListener("click", () => advance(1));
+  // Space pauses or resumes, unless you're typing or using a control.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, select, textarea, button, [contenteditable], tr[tabindex]")) return;
+    if (document.querySelector(".tour-card:not([hidden])")) return;
+    e.preventDefault();
+    setRunning(!running);
+  });
+  $("tick-rate").addEventListener("change", () => {
+    if (!running) return;
+    // Restart the timer at the new pace, keeping any scenario stop point.
+    const keep = stopAt;
+    setRunning(true);
+    stopAt = keep;
+  });
   $("step-year").addEventListener("click", () => advance(12));
   $("reset").addEventListener("click", reset);
   $("resample").addEventListener("click", () => {
