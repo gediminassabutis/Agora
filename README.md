@@ -8,7 +8,7 @@ Everything runs in the browser. There is no server.
 
 New to economics? The dashboard is built to be picked up without any background:
 
-- **Guided tour** on your first visit (replay it from the **Tour** button) walks through the page in nine short steps.
+- **Guided tour** on your first visit (replay it from the **Tour** button) walks through the page in ten short steps.
 - **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom and Austerity. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
@@ -19,6 +19,10 @@ For everyone:
 - **Run the economy** month by month or year by year and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
 - **Change policy live**: income and corporate tax, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements and loan spreads.
 - **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
+- **Zoom in on one firm or household**: click a row in the firm or household table, a dot in the firm chart, or look one up by number. A side panel shows how that agent is doing in plain words and in charts tracked month by month, and lets you change it while the economy runs:
+  - a firm's productivity, a fixed markup or a fixed wage offer (untick to hand the decision back to the firm), a cash grant or levy, or forgiving its bank debt; jump from a firm to any of its workers;
+  - a household's skill, how much it spends compared with normal, whether it wants to work, quitting its job, or a cash grant or levy; jump from a household to its employer or usual shop.
+  Every change is logged in the timeline, and grants and levies come from and go to the government's account, so the books still balance. A household here is one person.
 - **Look inside**: the wealth distribution and Lorenz curve, every firm's size and price, the largest employers, and a sample of individual households you can follow over time.
 - **Export** every monthly indicator as CSV.
 
@@ -52,7 +56,7 @@ npm run build      # static site in dist/
 Code layout:
 
 - `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator.
-- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour.
+- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household.
 - `tests/`: Vitest suites.
 
 ## Deploy to Azure

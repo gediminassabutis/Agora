@@ -6,6 +6,7 @@ import { lorenz } from "../sim/stats.ts";
 import { tellStory } from "../sim/story.ts";
 import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
 import { chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp } from "./help.ts";
+import { Inspector } from "./inspector.ts";
 import { escapeAttr, installTips, tipIcon } from "./tips.ts";
 import { startTour, tourSeen, type TourStep } from "./tour.ts";
 
@@ -281,6 +282,8 @@ function buildMacroCharts(): void {
 let wealthHist: Histogram;
 let lorenzChart: LineChart;
 let firmScatter: Scatter;
+/** Firm generation behind each scatter point, so a click can open that firm. */
+let scatterFirms: number[] = [];
 
 function buildMicroCharts(): void {
   wealthHist = new Histogram($<HTMLCanvasElement>("wealth-hist"), num, "households");
@@ -291,6 +294,10 @@ function buildMicroCharts(): void {
     legend: $("lorenz-legend"),
   });
   firmScatter = new Scatter($<HTMLCanvasElement>("firm-scatter"), (v) => v.toFixed(0), (v) => v.toFixed(2), "Workers", "Price");
+  firmScatter.onSelect = (i) => {
+    inspector.open({ kind: "firm", generation: scatterFirms[i] });
+    render();
+  };
 }
 
 // ------------------------------------------------------------ rendering
@@ -348,11 +355,12 @@ function renderMicro(): void {
     { label: "Actual", color: "--series-1", values: curve.map(([, y]) => y) },
     { label: "Perfect equality", color: "--text-secondary", values: curve.map(([x]) => x), dashed: true },
   ]);
+  scatterFirms = economy.firms.map((f) => f.generation);
   firmScatter.setPoints(
     economy.firms.map((f) => ({
       x: f.workers.length,
       y: f.price,
-      label: `Firm #${f.generation} (age ${Math.floor(f.age / 12)}y ${f.age % 12}m)`,
+      label: `Firm #${f.generation} (age ${Math.floor(f.age / 12)}y ${f.age % 12}m). Click to zoom in.`,
     })),
   );
 
@@ -362,7 +370,7 @@ function renderMicro(): void {
     top
       .map(
         (f) =>
-          `<tr><td>#${f.generation}</td><td>${Math.floor(f.age / 12)}y</td><td>${f.workers.length}</td><td>${f.price.toFixed(2)}</td><td>${pct(f.markup, 0)}</td><td>${num(f.wageOffer)}</td><td>${num(f.revenue)}</td><td>${num(f.cash)}</td><td>${num(f.loan)}</td></tr>`,
+          `<tr class="clickable${selected("firm", f.generation) ? " selected" : ""}" data-firm="${f.generation}" tabindex="0" title="Zoom in on firm #${f.generation}"><td>#${f.generation}</td><td>${Math.floor(f.age / 12)}y</td><td>${f.workers.length}</td><td>${f.price.toFixed(2)}</td><td>${pct(f.markup, 0)}</td><td>${num(f.wageOffer)}</td><td>${num(f.revenue)}</td><td>${num(f.cash)}</td><td>${num(f.loan)}</td></tr>`,
       )
       .join("") +
     "</tbody>";
@@ -370,17 +378,30 @@ function renderMicro(): void {
   const price = economy.history[economy.history.length - 1].priceLevel;
   $("household-table").innerHTML =
     `<thead><tr><th>Household</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Take-home income</th><th>Spending</th><th>Savings</th><th>Savings in goods</th><th>Owns</th></tr></thead><tbody>` +
-    sampleHouseholds
+    shownHouseholds()
       .map((id) => {
         const x = economy.households[id];
         const status =
           x.employer === null
             ? `<span class="badge warn">Unemployed ${x.monthsUnemployed}m</span>`
             : `<span class="badge ok">At firm #${economy.firms[x.employer].generation}</span>`;
-        return `<tr><td>#${x.id}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null ? "–" : num(x.wage)}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td>${num(x.cash / price)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
+        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null ? "–" : num(x.wage)}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td>${num(x.cash / price)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
       })
       .join("") +
     "</tbody>";
+}
+
+/** The sample, plus the household being inspected so it stays in view. */
+function shownHouseholds(): number[] {
+  const sel = inspector.current;
+  if (sel?.kind === "household" && !sampleHouseholds.includes(sel.id)) return [sel.id, ...sampleHouseholds.slice(0, 5)];
+  return sampleHouseholds;
+}
+
+function selected(kind: "firm" | "household", key: number): boolean {
+  const sel = inspector.current;
+  if (!sel || sel.kind !== kind) return false;
+  return sel.kind === "firm" ? sel.generation === key : sel.id === key;
 }
 
 function renderEvents(): void {
@@ -420,12 +441,16 @@ function render(): void {
   renderMacro();
   renderMicro();
   renderEvents();
+  inspector.update();
 }
 
 // ------------------------------------------------------------ transport
 
 function advance(months: number): void {
-  for (let i = 0; i < months; i++) economy.step();
+  for (let i = 0; i < months; i++) {
+    economy.step();
+    inspector.record();
+  }
   render();
 }
 
@@ -464,6 +489,7 @@ function startScenario(sc: Scenario): void {
   activeScenario = sc;
   syncSlidersFromPolicy();
   pickHouseholds();
+  inspector.economyReplaced();
   render();
   $("story").scrollIntoView({ block: "nearest", behavior: "smooth" });
   setRunning(true);
@@ -542,6 +568,11 @@ const tourSteps: TourStep[] = [
     text: "The charts show how the economy changes month by month. Hover over a chart to read exact values.",
   },
   {
+    target: "#zoom-section",
+    title: "Zoom in on anyone",
+    text: "Click any firm or household in the tables or the firm chart (or look one up by number) to open its own panel. You can watch how it is doing and change its settings, like a firm's prices or a person's skill, while the economy runs.",
+  },
+  {
     title: "You're ready",
     text: "Try the <b>Recession</b> scenario first. You can replay this tour any time from the <b>Tour</b> button at the top.",
   },
@@ -569,6 +600,7 @@ function reset(): void {
   // A fresh economy starts with the policy currently on the sliders; min wage re-bases on new wages.
   if (minimumWagePct > 0) economy.setPolicy({ minimumWage: minimumWagePct * avgWageOffer() });
   pickHouseholds();
+  inspector.economyReplaced();
   render();
 }
 
@@ -584,6 +616,65 @@ function downloadCsv(): void {
   URL.revokeObjectURL(a.href);
 }
 
+// ------------------------------------------------------------ zooming in on one agent
+
+const inspector = new Inspector({
+  economy: () => economy,
+  changed: render,
+  num,
+  pct,
+  shortMonth,
+});
+
+function wireZoom(): void {
+  const openFromRow = (ev: Event) => {
+    const row = (ev.target as HTMLElement).closest<HTMLElement>("tr[data-firm], tr[data-hh]");
+    if (!row) return;
+    if (row.dataset.firm) inspector.open({ kind: "firm", generation: Number(row.dataset.firm) });
+    else inspector.open({ kind: "household", id: Number(row.dataset.hh) });
+    render();
+  };
+  for (const id of ["firm-table", "household-table"]) {
+    const table = $(id);
+    table.addEventListener("click", openFromRow);
+    table.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        openFromRow(ev);
+      }
+    });
+  }
+  const form = $<HTMLFormElement>("zoom-form");
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const kind = $<HTMLSelectElement>("zoom-kind").value;
+    const n = Math.floor(Number($<HTMLInputElement>("zoom-id").value));
+    const note = $("zoom-note");
+    if (kind === "household") {
+      if (!(n >= 0 && n < economy.households.length)) {
+        note.textContent = `Households are numbered 0 to ${economy.households.length - 1}.`;
+        return;
+      }
+      inspector.open({ kind: "household", id: n });
+    } else {
+      if (!economy.firmByGeneration(n)) {
+        const ids = economy.firms.map((f) => f.generation);
+        note.textContent = `No firm #${n} is trading now. Firms open today run from #${Math.min(...ids)} to #${Math.max(...ids)}, with gaps where firms went bankrupt.`;
+        return;
+      }
+      inspector.open({ kind: "firm", generation: n });
+    }
+    note.textContent = "";
+    render();
+  });
+  $("zoom-random").addEventListener("click", () => {
+    const kind = $<HTMLSelectElement>("zoom-kind").value;
+    if (kind === "household") inspector.open({ kind: "household", id: Math.floor(Math.random() * economy.households.length) });
+    else inspector.open({ kind: "firm", generation: economy.firms[Math.floor(Math.random() * economy.firms.length)].generation });
+    render();
+  });
+}
+
 // ------------------------------------------------------------ boot
 
 function boot(): void {
@@ -596,6 +687,7 @@ function boot(): void {
   buildMacroCharts();
   buildMicroCharts();
   pickHouseholds();
+  wireZoom();
 
   $("play").addEventListener("click", () => setRunning(!running));
   $("step").addEventListener("click", () => advance(1));
