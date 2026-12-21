@@ -23,6 +23,15 @@
             <option value="12">1 year/tick</option>
           </select>
         </label>
+        <label class="inline">Tick every
+          <select id="tick-rate">
+            <option value="120" selected>Fast (0.12 s)</option>
+            <option value="500">0.5 seconds</option>
+            <option value="1000">1 second</option>
+            <option value="2000">2 seconds</option>
+            <option value="4000">4 seconds</option>
+          </select>
+        </label>
         <label class="inline">Model
           <select id="mode">
             <option value="realistic">Realistic</option>
@@ -86,6 +95,22 @@
         <section class="grid" id="macro-charts"></section>
 
         <h2 class="section-title">Micro: who is doing what</h2>
+        <section class="card zoom" id="zoom-section">
+          <div>
+            <h3>Zoom in on one firm or household</h3>
+            <p class="muted">Click a row in the tables below or a dot in the firm chart, or look one up here. You can watch it month by month and change its settings while the economy runs.</p>
+          </div>
+          <form id="zoom-form" class="zoom-form">
+            <select id="zoom-kind" aria-label="What to zoom in on">
+              <option value="firm">Firm</option>
+              <option value="household">Household</option>
+            </select>
+            <label class="inline"># <input id="zoom-id" type="number" min="0" step="1" value="0" aria-label="Number" /></label>
+            <button type="submit" class="primary">Zoom in</button>
+            <button type="button" id="zoom-random">Surprise me</button>
+          </form>
+          <p id="zoom-note" class="muted" aria-live="polite"></p>
+        </section>
         <section class="grid micro">
           <figure class="card">
             <figcaption><h3>Household wealth</h3><p>How cash savings are spread across the 1,000 households.</p></figcaption>
@@ -96,17 +121,17 @@
             <div class="plot"><canvas id="lorenz"></canvas></div>
           </figure>
           <figure class="card">
-            <figcaption><h3>Firms: size vs. price</h3><p>Each dot is a firm. Hover for details.</p></figcaption>
+            <figcaption><h3>Firms: size vs. price</h3><p>Each dot is a firm. Hover for details, click to zoom in.</p></figcaption>
             <div class="plot"><canvas id="firm-scatter"></canvas></div>
           </figure>
           <figure class="card wide">
-            <figcaption><h3>Largest firms</h3><p>Top 10 employers right now.</p></figcaption>
+            <figcaption><h3>Largest firms</h3><p>Top 10 employers right now. Click a firm to zoom in.</p></figcaption>
             <div class="table-wrap"><table id="firm-table"></table></div>
           </figure>
           <figure class="card wide">
             <figcaption>
               <h3>Meet some households</h3>
-              <p>A random sample. Follow them as the economy changes. <button id="resample" class="link">Pick others</button></p>
+              <p>A random sample. Follow them as the economy changes, or click one to zoom in. <button id="resample" class="link">Pick others</button></p>
             </figcaption>
             <div class="table-wrap"><table id="household-table"></table></div>
           </figure>

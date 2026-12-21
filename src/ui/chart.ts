@@ -326,6 +326,8 @@ export class Scatter {
   private points: Array<{ x: number; y: number; label: string }> = [];
   private hover: number | null = null;
   private tooltip: HTMLDivElement;
+  /** Called with the index of a clicked point. Set it to make points clickable. */
+  onSelect: ((index: number) => void) | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -343,6 +345,27 @@ export class Scatter {
       this.tooltip.style.display = "none";
       this.draw();
     });
+    canvas.addEventListener("click", (e) => {
+      const i = this.nearest(e);
+      if (i !== null && this.onSelect) this.onSelect(i);
+    });
+  }
+
+  private nearest(e: PointerEvent | MouseEvent): number | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const { x, y } = this.scales(rect.width, rect.height);
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    let best: number | null = null;
+    let bestD = 14 * 14;
+    this.points.forEach((p, i) => {
+      const d = (x(p.x) - mx) ** 2 + (y(p.y) - my) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    return best;
   }
 
   setPoints(points: Array<{ x: number; y: number; label: string }>): void {
@@ -401,18 +424,9 @@ export class Scatter {
 
   private onMove(e: PointerEvent): void {
     const rect = this.canvas.getBoundingClientRect();
-    const { x, y } = this.scales(rect.width, rect.height);
     const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    let best: number | null = null;
-    let bestD = 14 * 14;
-    this.points.forEach((p, i) => {
-      const d = (x(p.x) - mx) ** 2 + (y(p.y) - my) ** 2;
-      if (d < bestD) {
-        bestD = d;
-        best = i;
-      }
-    });
+    const best = this.nearest(e);
+    this.canvas.style.cursor = best !== null && this.onSelect ? "pointer" : "";
     this.hover = best;
     if (best === null) {
       this.tooltip.style.display = "none";

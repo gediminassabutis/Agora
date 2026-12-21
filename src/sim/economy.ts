@@ -59,6 +59,22 @@ export type ShockKind =
   | "confidenceCrash"
   | "confidenceRestore";
 
+/** Settings the inspector can change on one household. Omitted fields stay as they are. */
+export interface HouseholdEdit {
+  skill?: number;
+  spendingFactor?: number;
+  seeksWork?: boolean;
+}
+
+/** Settings the inspector can change on one firm. Omitted fields stay as they are. */
+export interface FirmEdit {
+  productivity?: number;
+  /** null = let the firm set its markup itself. */
+  pinnedMarkup?: number | null;
+  /** null = let the firm set its wage offer itself. */
+  pinnedWage?: number | null;
+}
+
 export interface EventLogEntry {
   month: number;
   text: string;
@@ -135,6 +151,8 @@ export class Economy {
         income: 0,
         consumption: 0,
         lastSupplier: null,
+        spendingFactor: 1,
+        seeksWork: true,
       });
     }
     for (const h of this.households) h.ownership /= ownershipTotal;
@@ -189,6 +207,8 @@ export class Economy {
       unfilled: 0,
       age: 0,
       idleMonths: 0,
+      pinnedMarkup: null,
+      pinnedWage: null,
     };
   }
 
@@ -393,6 +413,7 @@ export class Economy {
     const r = this.rng.next() * s.wageStep;
     if (f.unfilled > Math.max(0.5, 0.1 * f.desiredLabour)) w *= 1 + r;
     else if (f.labour > f.desiredLabour * 1.1) w *= 1 - r * 0.3;
+    if (f.pinnedWage !== null) w = f.pinnedWage;
     f.wageOffer = Math.max(w, p.minimumWage);
 
     // Financing: make sure next month's wage bill is covered.
@@ -451,6 +472,7 @@ export class Economy {
     // Job seekers: the unemployed plus a few employed workers looking around.
     const seekers: Household[] = [];
     for (const h of this.households) {
+      if (!h.seeksWork) continue;
       if (h.employer === null || r.chance(s.quitRate)) seekers.push(h);
     }
     r.shuffle(seekers);
@@ -571,7 +593,9 @@ export class Economy {
     for (const id of order) {
       const h = this.households[id];
       const desired =
-        p.confidence * (s.mpcIncome * rateEffect * h.expectedIncome + s.mpcWealth * Math.max(0, h.cash));
+        h.spendingFactor *
+        p.confidence *
+        (s.mpcIncome * rateEffect * h.expectedIncome + s.mpcWealth * Math.max(0, h.cash));
       const budget = Math.min(desired, Math.max(0, h.cash));
       const res = this.shop(h, budget, s.shopVisits, h.lastSupplier);
       if (res.supplier !== null) h.lastSupplier = res.supplier;
@@ -667,9 +691,10 @@ export class Economy {
     else if (stockRatio > s.inventoryTarget * 1.25 && f.price >= marketPrice * 0.98) f.markup -= r;
     f.markup -= s.competition * (f.markup - s.normalMarkup);
     f.markup = Math.min(1, Math.max(0, f.markup));
+    if (f.pinnedMarkup !== null) f.markup = f.pinnedMarkup;
     const unitCost = f.wageOffer / Math.max(1e-9, f.productivity);
     f.price = unitCost * (1 + f.markup);
-    if (f.inventory > 0 && f.sales === 0) f.price *= 0.97; // fire sale on unsold stock
+    if (f.inventory > 0 && f.sales === 0 && f.pinnedMarkup === null) f.price *= 0.97; // fire sale on unsold stock
 
     // Adaptive sales expectations. If stocked out, demand was at least what was sold.
     const observed = f.inventory < 1e-6 ? f.sales * 1.2 : f.sales;
@@ -737,6 +762,106 @@ export class Economy {
       }
       this.firms[i] = replacement;
     }
+  }
+
+  // ---------------------------------------------------------------- inspector: edit one agent
+
+  /** The firm currently trading under this generation number, if it hasn't gone bankrupt. */
+  firmByGeneration(generation: number): Firm | undefined {
+    return this.firms.find((f) => f.generation === generation);
+  }
+
+  /**
+   * Change one household's settings. Skill changes update the employer's
+   * labour; switching off job search makes an employed household quit.
+   */
+  editHousehold(id: number, edit: HouseholdEdit): void {
+    const h = this.households[id];
+    if (!h) return;
+    const changes: string[] = [];
+    if (edit.skill !== undefined && edit.skill > 0 && edit.skill !== h.skill) {
+      if (h.employer !== null) this.firms[h.employer].labour += edit.skill - h.skill;
+      changes.push(`skill ${h.skill.toFixed(2)} → ${edit.skill.toFixed(2)}`);
+      h.skill = edit.skill;
+    }
+    if (edit.spendingFactor !== undefined && edit.spendingFactor >= 0 && edit.spendingFactor !== h.spendingFactor) {
+      changes.push(`spends ${Math.round(edit.spendingFactor * 100)}% of normal`);
+      h.spendingFactor = edit.spendingFactor;
+    }
+    if (edit.seeksWork !== undefined && edit.seeksWork !== h.seeksWork) {
+      h.seeksWork = edit.seeksWork;
+      if (!h.seeksWork && h.employer !== null) this.fire(this.firms[h.employer], h);
+      changes.push(h.seeksWork ? "looks for work again" : "stops working");
+    }
+    if (changes.length > 0) this.log(`Household #${h.id}: ${changes.join(", ")}.`);
+  }
+
+  /** The household leaves its job (it keeps looking for a new one unless job search is off). */
+  quitJob(id: number): void {
+    const h = this.households[id];
+    if (!h || h.employer === null) return;
+    const f = this.firms[h.employer];
+    this.fire(f, h);
+    this.log(`Household #${h.id} quits firm #${f.generation}.`);
+  }
+
+  /**
+   * Change one firm's settings. `pinnedMarkup` / `pinnedWage` of null hand
+   * the decision back to the firm's own rules.
+   */
+  editFirm(generation: number, edit: FirmEdit): void {
+    const f = this.firmByGeneration(generation);
+    if (!f) return;
+    const changes: string[] = [];
+    if (edit.productivity !== undefined && edit.productivity > 0 && edit.productivity !== f.productivity) {
+      changes.push(`productivity ${f.productivity.toFixed(0)} → ${edit.productivity.toFixed(0)}`);
+      f.productivity = edit.productivity;
+    }
+    if (edit.pinnedMarkup !== undefined && edit.pinnedMarkup !== f.pinnedMarkup) {
+      f.pinnedMarkup = edit.pinnedMarkup === null ? null : Math.max(0, edit.pinnedMarkup);
+      if (f.pinnedMarkup !== null) {
+        f.markup = f.pinnedMarkup;
+        f.price = (f.wageOffer / Math.max(1e-9, f.productivity)) * (1 + f.markup);
+        changes.push(`markup fixed at ${Math.round(f.pinnedMarkup * 100)}%`);
+      } else changes.push("sets its own markup again");
+    }
+    if (edit.pinnedWage !== undefined && edit.pinnedWage !== f.pinnedWage) {
+      f.pinnedWage = edit.pinnedWage === null ? null : Math.max(0, edit.pinnedWage);
+      if (f.pinnedWage !== null) {
+        f.wageOffer = Math.max(f.pinnedWage, this.policy.minimumWage);
+        changes.push(`wage offer fixed at ${f.pinnedWage.toFixed(0)}`);
+      } else changes.push("sets its own wages again");
+    }
+    if (changes.length > 0) this.log(`Firm #${f.generation}: ${changes.join(", ")}.`);
+  }
+
+  /**
+   * Move money between the government and one agent: a positive amount is a
+   * grant, a negative one a levy (capped at the agent's cash). Goes through
+   * `pay`, so the books stay balanced. Returns the amount actually moved.
+   */
+  grant(target: { kind: "household"; id: number } | { kind: "firm"; generation: number }, amount: number): number {
+    const agent = target.kind === "household" ? this.households[target.id] : this.firmByGeneration(target.generation);
+    if (!agent || amount === 0) return 0;
+    const name = target.kind === "household" ? `Household #${target.id}` : `Firm #${target.generation}`;
+    if (amount > 0) {
+      const paid = this.pay(this.government, agent, amount, true);
+      this.log(`${name} receives a grant of ${paid.toFixed(0)}.`);
+      return paid;
+    }
+    const taken = this.pay(agent, this.government, -amount);
+    this.log(`${name} pays a one-off levy of ${taken.toFixed(0)}.`);
+    return -taken;
+  }
+
+  /** The bank writes off a firm's whole loan. */
+  forgiveLoan(generation: number): void {
+    const f = this.firmByGeneration(generation);
+    if (!f || f.loan <= 0) return;
+    this.bank.loanBook -= f.loan;
+    this.bank.writeOffs += f.loan;
+    this.log(`Bank forgives firm #${f.generation}'s debt of ${f.loan.toFixed(0)}.`);
+    f.loan = 0;
   }
 
   // ---------------------------------------------------------------- shocks & policy

@@ -23,6 +23,10 @@ export interface Household {
   consumption: number;
   /** Firm this household bought from most recently (habit). */
   lastSupplier: number | null;
+  /** Multiplies how much this household wants to spend (1 = normal). Set from the inspector. */
+  spendingFactor: number;
+  /** If false the household won't look for or accept a job (e.g. retired or studying). */
+  seeksWork: boolean;
 }
 
 export interface Firm {
@@ -57,6 +61,10 @@ export interface Firm {
   age: number;
   /** Months in a row with no workers. */
   idleMonths: number;
+  /** When set, the firm keeps this markup instead of adjusting it. Set from the inspector. */
+  pinnedMarkup: number | null;
+  /** When set, the firm offers this wage per efficiency unit instead of adjusting it. */
+  pinnedWage: number | null;
 }
 
 export interface Bank {

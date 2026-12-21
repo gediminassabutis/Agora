@@ -30,10 +30,11 @@ export const sliderHelp: Record<string, string> = {
 };
 
 export const controlHelp: Record<string, string> = {
-  play: "Start or pause time. Each tick moves the economy forward by the amount chosen in Speed.",
+  play: "Start or pause time. Each tick moves the economy forward by the amount chosen in Speed, as often as Tick every says. Pause any time to look around; the space bar does the same.",
   step: "Move forward one month, then stop. Good for watching changes slowly.",
   "step-year": "Move forward twelve months, then stop.",
   speed: "How many months pass on each tick while the economy is running.",
+  "tick-rate": "How often a tick happens in real time while the economy is running. Slow it down to follow each change, or speed it up to see the long run. Speed sets how many months each tick covers.",
   seed: "A number that fixes the luck in the simulation. The same seed always gives the same story; change it and press Reset to see a different version of history.",
   reset: "Start a fresh economy with the policies currently on the sliders.",
   download: "Save every month's numbers as a spreadsheet file (CSV).",
