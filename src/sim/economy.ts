@@ -331,7 +331,7 @@ export class Economy {
     }
 
     // 9. Household expectations.
-    for (const h of this.households) h.expectedIncome = 0.8 * h.expectedIncome + 0.2 * h.income;
+    for (const h of this.households) h.expectedIncome = (1 - s.incomeUpdate) * h.expectedIncome + s.incomeUpdate * h.income;
 
     const snap = this.snapshot(this.month, wagesPaid, hhSpent, govSpent, invSpent, prev.priceLevel);
     this.history.push(snap);
@@ -382,7 +382,7 @@ export class Economy {
     const targetOutput = Math.max(0, f.expectedSales * (1 + s.inventoryTarget) - f.inventory * 0.98);
     // Adjust the workforce gradually toward the target rather than all at once.
     const target = targetOutput / Math.max(1e-9, f.productivity);
-    f.desiredLabour = f.labour > 0 ? 0.7 * f.labour + 0.3 * target : target;
+    f.desiredLabour = f.labour > 0 ? (1 - s.labourAdjustment) * f.labour + s.labourAdjustment * target : target;
 
     // Wage offer: drift with expected inflation and trend productivity, a
     // Phillips-curve term for labour-market slack, and a firm-specific push
@@ -743,16 +743,23 @@ export class Economy {
 
   applyShock(kind: ShockKind): void {
     const p = this.policy;
+    const k = this.structural.shockScale;
     switch (kind) {
       case "productivityBoom":
-        for (const f of this.firms) f.productivity *= 1.1;
-        this.trendProductivity *= 1.1;
-        this.log("Technology boom: productivity +10% at every firm.");
+      {
+        const m = 1 + 0.1 * k;
+        for (const f of this.firms) f.productivity *= m;
+        this.trendProductivity *= m;
+        this.log(`Technology boom: productivity +${Math.round(10 * k)}% at every firm.`);
+      }
         break;
       case "supplyShock":
-        for (const f of this.firms) f.productivity *= 0.88;
-        this.trendProductivity *= 0.88;
-        this.log("Supply shock: productivity −12% (think energy crisis).");
+      {
+        const m = 1 - 0.12 * k;
+        for (const f of this.firms) f.productivity *= m;
+        this.trendProductivity *= m;
+        this.log(`Supply shock: productivity −${Math.round(12 * k)}% (think energy crisis).`);
+      }
         break;
       case "helicopterMoney": {
         const amount = 0.5 * (this.history[this.history.length - 1].avgWage || this.structural.initialWage);
@@ -765,16 +772,16 @@ export class Economy {
         // Make the requirement bind: the bank can't lend more until its loan book shrinks.
         const equity = bankEquity(this.bank);
         const binding = this.bank.loanBook > 0 ? (equity / this.bank.loanBook) * 1.1 : 0;
-        p.capitalRequirement = Math.min(0.5, Math.max(p.capitalRequirement * 2.5, binding));
-        p.loanSpread += 0.03;
+        p.capitalRequirement = Math.min(0.5, Math.max(p.capitalRequirement * (1 + 1.5 * k), k >= 1 ? binding : 0));
+        p.loanSpread += 0.03 * k;
         this.log(
-          `Credit crunch: capital requirement raised to ${(p.capitalRequirement * 100).toFixed(0)}% and loan spreads up 3 points.`,
+          `Credit crunch: capital requirement raised to ${(p.capitalRequirement * 100).toFixed(0)}% and loan spreads up ${(3 * k).toFixed(1).replace(/\.0$/, "")} points.`,
         );
       }
         break;
       case "confidenceCrash":
-        p.confidence = 0.85;
-        this.log("Confidence crash: households cut spending by 15%.");
+        p.confidence = 1 - 0.15 * k;
+        this.log(`Confidence crash: households cut spending by ${Math.round(15 * k)}%.`);
         break;
       case "confidenceRestore":
         p.confidence = 1;

@@ -1,11 +1,13 @@
 // Run the model without a browser and print yearly macro indicators.
-// Usage: npm run sim -- [years] [seed]
-import { defaultConfig } from "../src/sim/config.ts";
+// Usage: npm run sim -- [years] [seed] [dramatic|realistic]
+import { defaultConfig, type ModelMode, modelModes } from "../src/sim/config.ts";
 import { Economy } from "../src/sim/economy.ts";
 
 const years = Number(process.argv[2] ?? 20);
 const seed = Number(process.argv[3] ?? 42);
-const eco = new Economy(defaultConfig({ structural: { seed } }));
+const mode = (process.argv[4] ?? "dramatic") as ModelMode;
+if (!(mode in modelModes)) throw new Error(`Unknown model "${mode}": use dramatic or realistic.`);
+const eco = new Economy(defaultConfig({ structural: { ...modelModes[mode], seed } }));
 const pct = (x: number) => (x * 100).toFixed(1).padStart(6) + "%";
 console.log("year   realGDP    infl   unemp    rate  realWage  debt/GDP  gini  bankr  loans");
 for (let y = 1; y <= years; y++) {

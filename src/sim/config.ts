@@ -65,6 +65,12 @@ export interface StructuralConfig {
   quitRate: number;
   /** Monthly probability a firm loses each worker to natural churn. */
   separationRate: number;
+  /** Share of the gap to its target workforce a firm closes each month (lower = holds on to staff longer). */
+  labourAdjustment: number;
+  /** Monthly weight households give this month's income when updating the income they plan spending on (1 = instantly). */
+  incomeUpdate: number;
+  /** Multiplies the size of the shock buttons (1 = full size). */
+  shockScale: number;
 }
 
 export interface PolicyConfig {
@@ -136,6 +142,9 @@ export const defaultStructural: StructuralConfig = {
   phillipsSlope: 0.02,
   quitRate: 0.01,
   separationRate: 0.01,
+  labourAdjustment: 0.3,
+  incomeUpdate: 0.2,
+  shockScale: 1,
 };
 
 export const defaultPolicy: PolicyConfig = {
@@ -166,3 +175,27 @@ export function defaultConfig(overrides?: {
     policy: { ...defaultPolicy, ...overrides?.policy },
   };
 }
+
+/**
+ * Two ways to run the same model.
+ * - "dramatic" is the original tuning: fast-reacting households and firms and
+ *   full-size shocks, so cause and effect are big and easy to see, but booms
+ *   and busts are far larger than in real economies.
+ * - "realistic" makes households and firms adjust more gradually, damps the
+ *   reaction to interest rates and halves the shock buttons. A recession then
+ *   costs a few points of unemployment and an energy crisis peaks near 10%
+ *   inflation, closer to what real economies have seen.
+ */
+export type ModelMode = "dramatic" | "realistic";
+
+export const modelModes: Record<ModelMode, Partial<StructuralConfig>> = {
+  dramatic: {},
+  realistic: {
+    rateSensitivity: 1,
+    investmentRateSensitivity: 4,
+    incomeUpdate: 0.07,
+    labourAdjustment: 0.15,
+    priceStep: 0.008,
+    shockScale: 0.5,
+  },
+};
