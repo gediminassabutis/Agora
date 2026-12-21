@@ -1,5 +1,5 @@
 import "./styles.css";
-import { defaultConfig, type PolicyConfig } from "../sim/config.ts";
+import { defaultConfig, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import { Economy, type MacroSnapshot, type ShockKind } from "../sim/economy.ts";
 import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type Scenario } from "../sim/scenarios.ts";
 import { lorenz } from "../sim/stats.ts";
@@ -29,7 +29,25 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 // ------------------------------------------------------------ state
 
-let economy = new Economy(defaultConfig());
+const MODE_KEY = "agora.mode";
+
+function savedMode(): ModelMode {
+  try {
+    const m = localStorage.getItem(MODE_KEY);
+    if (m === "dramatic" || m === "realistic") return m;
+  } catch {
+    // Storage unavailable: fall through to the default.
+  }
+  return "realistic";
+}
+
+let mode: ModelMode = savedMode();
+
+function structuralFor(seed: number) {
+  return { ...modelModes[mode], seed };
+}
+
+let economy = new Economy(defaultConfig({ structural: structuralFor(42) }));
 let running = false;
 let timer: number | null = null;
 let sampleHouseholds: number[] = [];
@@ -378,7 +396,7 @@ function renderStory(): void {
   const story = tellStory(economy);
   const scenario = activeScenario
     ? `<div class="scenario-banner">
-        <div><b>Scenario: ${activeScenario.title}.</b> ${activeScenario.intro}</div>
+        <div><b>Scenario: ${activeScenario.title}.</b> ${activeScenario.intro(economy.structural.shockScale)}</div>
         <div><b>What to watch:</b> ${activeScenario.watch}</div>
         <button type="button" class="link" id="scenario-close">Hide</button>
       </div>`
@@ -439,7 +457,7 @@ function currentSeed(): number {
 /** Fresh economy with default policy, two normal years, then the scenario, then play three years. */
 function startScenario(sc: Scenario): void {
   setRunning(false);
-  economy = new Economy(defaultConfig({ structural: { seed: currentSeed() } }));
+  economy = new Economy(defaultConfig({ structural: structuralFor(currentSeed()) }));
   minimumWagePct = 0;
   for (let i = 0; i < SCENARIO_LEAD_IN; i++) economy.step();
   sc.apply(economy);
@@ -456,7 +474,7 @@ function buildScenarios(): void {
   $("scenarios").innerHTML = scenarios
     .map(
       (sc) =>
-        `<button type="button" data-scenario="${sc.id}" data-tip="${escapeAttr(sc.intro)}"><b>${sc.title}</b><span>${sc.summary}</span></button>`,
+        `<button type="button" data-scenario="${sc.id}" data-tip="${escapeAttr(sc.intro(modelModes[mode].shockScale ?? 1))}"><b>${sc.title}</b><span>${sc.summary}</span></button>`,
     )
     .join("");
   document.querySelectorAll<HTMLButtonElement>("[data-scenario]").forEach((b) =>
@@ -476,8 +494,9 @@ function attachControlTips(): void {
   }
   $("taylor-tip").innerHTML = tipIcon(controlHelp.taylor, "automatic interest rates");
   delete $("taylor").dataset.tip;
+  const shocks = shockHelp(modelModes[mode].shockScale ?? 1);
   document.querySelectorAll<HTMLButtonElement>("[data-shock]").forEach((b) => {
-    const text = shockHelp[b.dataset.shock!];
+    const text = shocks[b.dataset.shock!];
     if (text) b.dataset.tip = text;
   });
 }
@@ -505,7 +524,7 @@ const tourSteps: TourStep[] = [
   {
     target: ".transport",
     title: "Control time",
-    text: "<b>Run</b> plays the economy forward and pauses it again. <b>+1 month</b> and <b>+1 year</b> step forward by hand. <b>Reset</b> starts over.",
+    text: "<b>Run</b> plays the economy forward and pauses it again. <b>+1 month</b> and <b>+1 year</b> step forward by hand. <b>Reset</b> starts over. <b>Model</b> switches between Realistic (gentle, closer to real life) and Dramatic (big, fast reactions).",
   },
   {
     target: "#fiscal-section",
@@ -546,7 +565,7 @@ function reset(): void {
   const seed = currentSeed();
   activeScenario = null;
   const policy = { ...economy.policy };
-  economy = new Economy(defaultConfig({ structural: { seed }, policy }));
+  economy = new Economy(defaultConfig({ structural: structuralFor(seed), policy }));
   // A fresh economy starts with the policy currently on the sliders; min wage re-bases on new wages.
   if (minimumWagePct > 0) economy.setPolicy({ minimumWage: minimumWagePct * avgWageOffer() });
   pickHouseholds();
@@ -602,6 +621,22 @@ function boot(): void {
   );
   $("download").addEventListener("click", downloadCsv);
   $("tour-btn").addEventListener("click", openTour);
+  const modeSelect = $<HTMLSelectElement>("mode");
+  modeSelect.value = mode;
+  modeSelect.addEventListener("change", () => {
+    mode = modeSelect.value as ModelMode;
+    try {
+      localStorage.setItem(MODE_KEY, mode);
+    } catch {
+      // Not remembered between visits, but still applies now.
+    }
+    setRunning(false);
+    reset();
+    economy.log(`Switched to the ${mode} model and started a fresh economy.`);
+    buildScenarios();
+    attachControlTips();
+    render();
+  });
   attachControlTips();
 
   let resizeQueued = false;

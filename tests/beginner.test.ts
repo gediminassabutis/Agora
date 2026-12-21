@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig } from "../src/sim/config.ts";
+import { defaultConfig, type ModelMode, modelModes } from "../src/sim/config.ts";
 import { Economy, type MacroSnapshot } from "../src/sim/economy.ts";
 import { findScenario, SCENARIO_LEAD_IN, scenarios } from "../src/sim/scenarios.ts";
 import { tellStory } from "../src/sim/story.ts";
@@ -99,5 +99,78 @@ describe("story", () => {
     const text = tellStory(e).sentences.join(" ");
     expect(text).toMatch(/Prices (are rising|jumped)/);
     expect(text).toMatch(/passed the extra cost on/);
+  });
+});
+
+describe("realistic mode", () => {
+  /** Peak rise in 3-month unemployment and peak 3-month inflation in the 3 years after a scenario. */
+  function peaks(mode: ModelMode, id: string): { du: number; inflation: number } {
+    const seeds = [42, 1, 2, 3];
+    let du = 0;
+    let inflation = 0;
+    for (const seed of seeds) {
+      const e = new Economy(defaultConfig({ structural: { ...modelModes[mode], seed } }));
+      for (let i = 0; i < SCENARIO_LEAD_IN; i++) e.step();
+      const avg = (key: "unemployment" | "inflation") => avgAfter(e, key, e.month - 3, e.month);
+      const u0 = avg("unemployment");
+      findScenario(id)!.apply(e);
+      let pu = 0;
+      let pi = -1;
+      for (let i = 0; i < 36; i++) {
+        e.step();
+        pu = Math.max(pu, avg("unemployment"));
+        pi = Math.max(pi, avg("inflation"));
+      }
+      du += (pu - u0) / seeds.length;
+      inflation += pi / seeds.length;
+    }
+    return { du, inflation };
+  }
+
+  it("leaves the dramatic model exactly as it was", () => {
+    expect(modelModes.dramatic).toEqual({});
+  });
+
+  it("makes a recession and an energy crisis much milder", () => {
+    const recD = peaks("dramatic", "recession");
+    const recR = peaks("realistic", "recession");
+    expect(recR.du).toBeLessThan(recD.du * 0.75);
+    const enD = peaks("dramatic", "energyCrisis");
+    const enR = peaks("realistic", "energyCrisis");
+    expect(enR.du).toBeLessThan(enD.du * 0.6);
+    expect(enR.inflation).toBeLessThan(0.16);
+    expect(enR.inflation).toBeLessThan(enD.inflation * 0.75);
+  });
+
+  it("still moves things the right way", () => {
+    const base = (seed: number) => new Economy(defaultConfig({ structural: { ...modelModes.realistic, seed } }));
+    let uBase = 0;
+    let uRec = 0;
+    let piBase = 0;
+    let piHike = 0;
+    for (const seed of [1, 2, 3]) {
+      for (const id of [null, "recession", "rateHike"]) {
+        const e = base(seed);
+        for (let i = 0; i < SCENARIO_LEAD_IN; i++) e.step();
+        if (id) findScenario(id)!.apply(e);
+        for (let i = 0; i < 36; i++) e.step();
+        const u = avgAfter(e, "unemployment", SCENARIO_LEAD_IN + 6, SCENARIO_LEAD_IN + 24);
+        const pi = avgAfter(e, "inflation", SCENARIO_LEAD_IN + 12, SCENARIO_LEAD_IN + 36);
+        if (id === null) {
+          uBase += u;
+          piBase += pi;
+        } else if (id === "recession") uRec += u;
+        else piHike += pi;
+      }
+    }
+    expect(uRec).toBeGreaterThan(uBase);
+    expect(piHike).toBeLessThan(piBase);
+  });
+
+  it("describes shocks at their reduced size", () => {
+    const e = new Economy(defaultConfig({ structural: { ...modelModes.realistic, seed: 1 } }));
+    e.applyShock("supplyShock");
+    expect(e.events[e.events.length - 1].text).toMatch(/−6%/);
+    expect(findScenario("energyCrisis")!.intro(e.structural.shockScale)).toMatch(/6% less productive/);
   });
 });

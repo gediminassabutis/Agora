@@ -9,8 +9,8 @@ export interface Scenario {
   title: string;
   /** One line for the scenario button. */
   summary: string;
-  /** What we did, in plain words. Shown when the scenario starts. */
-  intro: string;
+  /** What we did, in plain words, given the model's shock scale. Shown when the scenario starts. */
+  intro(shockScale: number): string;
   /** What to look for on the charts. */
   watch: string;
   apply(e: Economy): void;
@@ -21,8 +21,8 @@ export const scenarios: Scenario[] = [
     id: "recession",
     title: "Recession",
     summary: "People get worried and stop spending.",
-    intro:
-      "Households suddenly feel nervous about the future, so they cut their spending by 15%, and banks become cautious about lending.",
+    intro: (k) =>
+      `Households suddenly feel nervous about the future, so they cut their spending by ${Math.round(15 * k)}%, and banks become cautious about lending.`,
     watch:
       "Watch GDP fall and unemployment rise as shops sell less and lay people off. Then see the central bank cut interest rates to help.",
     apply(e) {
@@ -35,7 +35,7 @@ export const scenarios: Scenario[] = [
     id: "rateHike",
     title: "Interest rate hike",
     summary: "The central bank raises rates by 4 points.",
-    intro:
+    intro: () =>
       "The central bank stops following its usual rule and raises the interest rate by 4 percentage points, the way central banks do to fight inflation.",
     watch:
       "Borrowing gets expensive and saving more attractive, so spending and investment slow. Watch inflation drift down while unemployment creeps up.",
@@ -49,7 +49,7 @@ export const scenarios: Scenario[] = [
     id: "stimulus",
     title: "Government stimulus",
     summary: "The government spends more and cuts taxes.",
-    intro:
+    intro: () =>
       "The government raises its spending from 22% to 30% of the economy and cuts income tax from 20% to 15%, paying for it by borrowing.",
     watch:
       "Extra spending creates sales and jobs, so watch unemployment fall. The cost shows up as rising government debt and, if the economy overheats, inflation.",
@@ -62,8 +62,8 @@ export const scenarios: Scenario[] = [
     id: "energyCrisis",
     title: "Energy crisis",
     summary: "Making things suddenly costs more.",
-    intro:
-      "Something like an oil price spike makes every firm 12% less productive: the same workers now produce fewer goods.",
+    intro: (k) =>
+      `Something like an oil price spike makes every firm ${Math.round(12 * k)}% less productive: the same workers now produce fewer goods.`,
     watch:
       "Firms raise prices to cover their costs, so inflation jumps even though the economy is weaker. Real wages fall. This mix is called stagflation.",
     apply(e) {
@@ -75,7 +75,7 @@ export const scenarios: Scenario[] = [
     id: "techBoom",
     title: "Technology boom",
     summary: "A new invention makes workers more productive.",
-    intro: "A breakthrough technology lets every worker produce 10% more goods in the same time.",
+    intro: (k) => `A breakthrough technology lets every worker produce ${Math.round(10 * k)}% more goods in the same time.`,
     watch:
       "Goods get cheaper to make, so prices ease and real wages rise. Watch output and living standards climb.",
     apply(e) {
@@ -87,7 +87,7 @@ export const scenarios: Scenario[] = [
     id: "austerity",
     title: "Austerity",
     summary: "The government cuts spending to reduce debt.",
-    intro:
+    intro: () =>
       "The government cuts its spending from 22% to 15% of the economy and raises income tax to 25% to pay down its debt.",
     watch:
       "Less public spending means fewer sales for firms, so watch for job losses. Then check whether government debt actually falls as a share of GDP.",

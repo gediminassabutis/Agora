@@ -11,6 +11,7 @@ New to economics? The dashboard is built to be picked up without any background:
 - **Guided tour** on your first visit (replay it from the **Tour** button) walks through the page in nine short steps.
 - **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom and Austerity. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
+- **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
 
 For everyone:
@@ -44,7 +45,7 @@ Each run starts with a five-year burn-in so you begin from a settled economy rat
 npm install
 npm run dev        # dashboard at http://localhost:5173
 npm test           # accounting, reproducibility, and "policy moves things the right way" tests
-npm run sim -- 30  # 30 years headless, printed as a yearly table (pass a seed as the second argument)
+npm run sim -- 30  # 30 years headless, printed as a yearly table (optional: seed, then dramatic|realistic)
 npm run build      # static site in dist/
 ```
 

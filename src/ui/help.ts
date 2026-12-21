@@ -40,16 +40,20 @@ export const controlHelp: Record<string, string> = {
   taylor:
     "When ticked, the central bank sets interest rates automatically: up when prices rise too fast, down when people lose their jobs. Untick it to set the rate yourself.",
   "tour-btn": "Show the short guided tour again.",
+  mode: "Realistic: people and firms adjust gradually and shocks are moderate, closer to real economies. Dramatic: everything reacts fast and hard, so cause and effect are big and easy to see. Changing this starts a fresh economy.",
 };
 
-export const shockHelp: Record<string, string> = {
-  productivityBoom: "A new invention makes every worker 10% more productive overnight.",
-  supplyShock: "Like an oil price spike: making goods suddenly takes 12% more effort, so costs and prices go up.",
-  helicopterMoney: "The government hands every household a one-off cash gift worth half a month's average pay.",
-  creditCrunch: "Banks suddenly become very cautious and charge more, so firms struggle to borrow.",
-  confidenceCrash: "Households get scared about the future and cut their spending by 15%.",
-  confidenceRestore: "Households stop worrying and go back to spending normally.",
-};
+/** Shock explanations, sized to the model's shock scale. */
+export function shockHelp(k: number): Record<string, string> {
+  return {
+    productivityBoom: `A new invention makes every worker ${Math.round(10 * k)}% more productive overnight.`,
+    supplyShock: `Like an oil price spike: making goods suddenly takes ${Math.round(12 * k)}% more effort, so costs and prices go up.`,
+    helicopterMoney: "The government hands every household a one-off cash gift worth half a month's average pay.",
+    creditCrunch: "Banks suddenly become very cautious and charge more, so firms struggle to borrow.",
+    confidenceCrash: `Households get scared about the future and cut their spending by ${Math.round(15 * k)}%.`,
+    confidenceRestore: "Households stop worrying and go back to spending normally.",
+  };
+}
 
 export const kpiHelp: Record<string, string> = {
   "GDP growth":
