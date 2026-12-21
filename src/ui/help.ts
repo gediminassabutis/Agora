@@ -1,0 +1,78 @@
+/**
+ * Plain-English explanations for every control and headline number, written
+ * for someone who has never studied economics. Shown as tooltips.
+ */
+export const sliderHelp: Record<string, string> = {
+  incomeTax:
+    "The share of everyone's pay that goes to the government as tax. Higher tax leaves people less to spend, but gives the government more money.",
+  corporateTax:
+    "The share of company profits paid as tax. Higher tax leaves less profit to pay out to the people who own the firms.",
+  govSpendingShare:
+    "How much the government buys (think schools, roads, hospitals), compared with everything the economy can make. More spending means more sales and jobs, but more borrowing unless taxes rise too.",
+  benefitReplacement:
+    "What someone out of work receives each month, compared with an average pay packet. 50% means half the average wage. Higher benefits soften job losses but cost the government more.",
+  inflationTarget:
+    "How fast the central bank wants prices to rise each year. Most real central banks aim for 2%.",
+  taylorInflationWeight:
+    "How hard the central bank pushes interest rates up when prices rise faster than its target. Higher means it fights inflation more aggressively.",
+  taylorUnemploymentWeight:
+    "How hard the central bank cuts interest rates when people lose their jobs. Higher means it cares more about keeping people in work.",
+  fixedRate:
+    "The interest rate, set by you. Higher rates make loans more expensive and saving more rewarding, so people and firms spend less.",
+  minimumWagePct:
+    "The lowest pay a firm may offer, compared with today's average wage. It lifts the lowest pay, but if set too high firms may hire fewer people.",
+  capitalRequirement:
+    "How much of its own money a bank must put up for every loan it makes. Higher makes banks safer, but they lend less to businesses.",
+  loanSpread:
+    "The extra interest banks charge businesses on top of the central bank's rate. Higher makes it more expensive for firms to borrow and grow.",
+  confidence:
+    "How upbeat households feel about the future. 1.00 is normal. Below 1 people worry and save more; above 1 they spend more freely.",
+};
+
+export const controlHelp: Record<string, string> = {
+  play: "Start or pause time. Each tick moves the economy forward by the amount chosen in Speed.",
+  step: "Move forward one month, then stop. Good for watching changes slowly.",
+  "step-year": "Move forward twelve months, then stop.",
+  speed: "How many months pass on each tick while the economy is running.",
+  seed: "A number that fixes the luck in the simulation. The same seed always gives the same story; change it and press Reset to see a different version of history.",
+  reset: "Start a fresh economy with the policies currently on the sliders.",
+  download: "Save every month's numbers as a spreadsheet file (CSV).",
+  taylor:
+    "When ticked, the central bank sets interest rates automatically: up when prices rise too fast, down when people lose their jobs. Untick it to set the rate yourself.",
+  "tour-btn": "Show the short guided tour again.",
+};
+
+export const shockHelp: Record<string, string> = {
+  productivityBoom: "A new invention makes every worker 10% more productive overnight.",
+  supplyShock: "Like an oil price spike: making goods suddenly takes 12% more effort, so costs and prices go up.",
+  helicopterMoney: "The government hands every household a one-off cash gift worth half a month's average pay.",
+  creditCrunch: "Banks suddenly become very cautious and charge more, so firms struggle to borrow.",
+  confidenceCrash: "Households get scared about the future and cut their spending by 15%.",
+  confidenceRestore: "Households stop worrying and go back to spending normally.",
+};
+
+export const kpiHelp: Record<string, string> = {
+  "GDP growth":
+    "GDP is the total amount of goods the economy makes. Growth compares the last year with the year before: positive means the economy is getting bigger.",
+  Inflation: "How much prices have gone up over the past year. A little (around 2%) is normal; a lot means your money buys less.",
+  Unemployment: "The share of people who want a job but don't have one.",
+  "Policy rate":
+    "The interest rate set by the central bank. It feeds into every loan and savings account: higher rates cool the economy, lower rates heat it up.",
+  "Debt / GDP":
+    "Everything the government owes, compared with one year of the economy's output. It rises whenever the government spends more than it collects in tax.",
+  "Wealth Gini":
+    "A measure of how unequal wealth is: 0 means everyone owns the same, 1 means one household owns everything.",
+};
+
+export const chartHelp: Record<string, string> = {
+  "Real GDP": "How much the whole economy produces each month, measured in goods so that price changes don't distort it.",
+  "Inflation and interest rates":
+    "Orange is how fast prices are rising. Blue is the interest rate the central bank sets in response. The dashed line is the inflation it aims for.",
+  Unemployment: "The share of people without a job. It rises in bad times as firms lay workers off.",
+  Spending:
+    "Who buys what gets made: households (consumption), firms buying equipment (investment) and the government. A fall in any of them means fewer sales.",
+  "Real wage": "What an average month's pay can actually buy, after accounting for prices.",
+  "Government debt": "What the government owes, compared with a year's output. It grows when spending is higher than tax income.",
+  Inequality: "How unevenly wealth and income are shared. Higher numbers mean a bigger gap between rich and poor.",
+  "Bank lending to firms": "How much firms have borrowed from the bank. Lending booms often come before a crash.",
+};

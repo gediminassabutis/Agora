@@ -1,8 +1,13 @@
 import "./styles.css";
 import { defaultConfig, type PolicyConfig } from "../sim/config.ts";
 import { Economy, type MacroSnapshot, type ShockKind } from "../sim/economy.ts";
+import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type Scenario } from "../sim/scenarios.ts";
 import { lorenz } from "../sim/stats.ts";
+import { tellStory } from "../sim/story.ts";
 import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
+import { chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp } from "./help.ts";
+import { escapeAttr, installTips, tipIcon } from "./tips.ts";
+import { startTour, tourSeen, type TourStep } from "./tour.ts";
 
 // ------------------------------------------------------------ formatting
 
@@ -28,6 +33,10 @@ let economy = new Economy(defaultConfig());
 let running = false;
 let timer: number | null = null;
 let sampleHouseholds: number[] = [];
+/** When set, the dashboard pauses on reaching this month (used by scenarios). */
+let stopAt: number | null = null;
+/** The scenario being played, shown above the story until dismissed or reset. */
+let activeScenario: Scenario | null = null;
 
 // ------------------------------------------------------------ policy controls
 
@@ -81,7 +90,8 @@ function buildSliders(container: HTMLElement, defs: SliderDef[]): void {
     if (d.manualOnly) wrap.dataset.manualOnly = "1";
     if (d.ruleOnly) wrap.dataset.ruleOnly = "1";
     const value = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
-    wrap.innerHTML = `<span class="slider-head"><span>${d.label}</span><output>${d.format(value)}</output></span>
+    const help = sliderHelp[d.key];
+    wrap.innerHTML = `<span class="slider-head"><span>${d.label}${help ? tipIcon(help, d.label) : ""}</span><output>${d.format(value)}</output></span>
       <input type="range" min="${d.min}" max="${d.max}" step="${d.step}" value="${value}" />
       <small>${d.help}</small>`;
     const input = wrap.querySelector("input")!;
@@ -236,7 +246,8 @@ function buildMacroCharts(): void {
   for (const def of macroDefs) {
     const fig = document.createElement("figure");
     fig.className = "card";
-    fig.innerHTML = `<figcaption><h3>${def.title}</h3><p>${def.subtitle}</p>${def.series.length > 1 ? '<div class="legend"></div>' : ""}</figcaption><div class="plot"><canvas></canvas></div>`;
+    const help = chartHelp[def.title];
+    fig.innerHTML = `<figcaption><h3>${def.title}${help ? tipIcon(help, def.title) : ""}</h3><p>${def.subtitle}</p>${def.series.length > 1 ? '<div class="legend"></div>' : ""}</figcaption><div class="plot"><canvas></canvas></div>`;
     grid.appendChild(fig);
     const chart = new LineChart(fig.querySelector("canvas")!, {
       format: def.format,
@@ -286,7 +297,7 @@ function renderKpis(): void {
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
   ];
   $("kpis").innerHTML = tiles
-    .map((t) => `<div class="kpi"><span class="kpi-label">${t.label}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
+    .map((t) => `<div class="kpi"><span class="kpi-label">${t.label}${kpiHelp[t.label] ? tipIcon(kpiHelp[t.label], t.label) : ""}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
     .join("");
 }
 
@@ -363,8 +374,30 @@ function renderEvents(): void {
       : recent.map((e) => `<li><span class="muted">${shortMonth(e.month)}</span> ${e.text}</li>`).join("");
 }
 
+function renderStory(): void {
+  const story = tellStory(economy);
+  const scenario = activeScenario
+    ? `<div class="scenario-banner">
+        <div><b>Scenario: ${activeScenario.title}.</b> ${activeScenario.intro}</div>
+        <div><b>What to watch:</b> ${activeScenario.watch}</div>
+        <button type="button" class="link" id="scenario-close">Hide</button>
+      </div>`
+    : "";
+  $("story").innerHTML = `${scenario}
+    <div class="story-head">
+      <h2>What's happening <span class="story-badge ${story.tone}">${story.headline}</span></h2>
+      <span class="muted">${story.period}</span>
+    </div>
+    <ul class="story-list">${story.sentences.map((s) => `<li>${s}</li>`).join("")}</ul>`;
+  document.getElementById("scenario-close")?.addEventListener("click", () => {
+    activeScenario = null;
+    renderStory();
+  });
+}
+
 function render(): void {
   $("clock").textContent = monthLabel(economy.month);
+  renderStory();
   renderKpis();
   renderMacro();
   renderMicro();
@@ -378,6 +411,16 @@ function advance(months: number): void {
   render();
 }
 
+function tick(): void {
+  if (stopAt === null) {
+    advance(Number($<HTMLSelectElement>("speed").value));
+    return;
+  }
+  // Scenario playback: one month per tick so the change is easy to follow, then pause.
+  advance(1);
+  if (economy.month >= stopAt) setRunning(false);
+}
+
 function setRunning(on: boolean): void {
   running = on;
   $("play").textContent = on ? "❚❚ Pause" : "▶ Run";
@@ -385,9 +428,109 @@ function setRunning(on: boolean): void {
     clearInterval(timer);
     timer = null;
   }
-  if (on) {
-    timer = window.setInterval(() => advance(Number($<HTMLSelectElement>("speed").value)), 120);
+  if (on) timer = window.setInterval(tick, 120);
+  else stopAt = null;
+}
+
+function currentSeed(): number {
+  return Math.max(1, Math.floor(Number($<HTMLInputElement>("seed").value) || 42));
+}
+
+/** Fresh economy with default policy, two normal years, then the scenario, then play three years. */
+function startScenario(sc: Scenario): void {
+  setRunning(false);
+  economy = new Economy(defaultConfig({ structural: { seed: currentSeed() } }));
+  minimumWagePct = 0;
+  for (let i = 0; i < SCENARIO_LEAD_IN; i++) economy.step();
+  sc.apply(economy);
+  activeScenario = sc;
+  syncSlidersFromPolicy();
+  pickHouseholds();
+  render();
+  $("story").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  setRunning(true);
+  stopAt = economy.month + SCENARIO_RUN;
+}
+
+function buildScenarios(): void {
+  $("scenarios").innerHTML = scenarios
+    .map(
+      (sc) =>
+        `<button type="button" data-scenario="${sc.id}" data-tip="${escapeAttr(sc.intro)}"><b>${sc.title}</b><span>${sc.summary}</span></button>`,
+    )
+    .join("");
+  document.querySelectorAll<HTMLButtonElement>("[data-scenario]").forEach((b) =>
+    b.addEventListener("click", () => startScenario(scenarios.find((s) => s.id === b.dataset.scenario)!)),
+  );
+}
+
+// ------------------------------------------------------------ help: tooltips and tour
+
+function attachControlTips(): void {
+  for (const [id, text] of Object.entries(controlHelp)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    // Selects and inputs sit inside a label; put the tip on the label so hovering the text works too.
+    const host = el.matches("select, input[type=number]") ? (el.closest("label") ?? el) : el;
+    host.dataset.tip = text;
   }
+  $("taylor-tip").innerHTML = tipIcon(controlHelp.taylor, "automatic interest rates");
+  delete $("taylor").dataset.tip;
+  document.querySelectorAll<HTMLButtonElement>("[data-shock]").forEach((b) => {
+    const text = shockHelp[b.dataset.shock!];
+    if (text) b.dataset.tip = text;
+  });
+}
+
+const tourSteps: TourStep[] = [
+  {
+    title: "Welcome to Agora",
+    text: "This is a pretend economy: 1,000 households and 60 firms going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
+  },
+  {
+    target: "#scenario-section",
+    title: "Start with a scenario",
+    text: "The easiest way in. Pick something like <b>Recession</b> or <b>Interest rate hike</b> and we play it out for you, so you can see cause and effect.",
+  },
+  {
+    target: "#story",
+    title: "What's happening, in plain words",
+    text: "This panel explains what just happened in the economy and why. It updates as time passes, so keep an eye on it.",
+  },
+  {
+    target: "#kpis",
+    title: "The headline numbers",
+    text: "The six numbers news reports talk about. Not sure what one means? Hover over, or tap, the <b>?</b> next to it.",
+  },
+  {
+    target: ".transport",
+    title: "Control time",
+    text: "<b>Run</b> plays the economy forward and pauses it again. <b>+1 month</b> and <b>+1 year</b> step forward by hand. <b>Reset</b> starts over.",
+  },
+  {
+    target: "#fiscal-section",
+    title: "Change the rules yourself",
+    text: "Drag these sliders to set taxes, government spending and interest rates. Every control has a <b>?</b> that says what it does.",
+  },
+  {
+    target: "#shock-section",
+    title: "Throw in a surprise",
+    text: "Shocks hit the economy suddenly, like an energy crisis or a crash in confidence. Try one while the economy is running.",
+  },
+  {
+    target: "#macro-charts",
+    title: "Watch it over time",
+    text: "The charts show how the economy changes month by month. Hover over a chart to read exact values.",
+  },
+  {
+    title: "You're ready",
+    text: "Try the <b>Recession</b> scenario first. You can replay this tour any time from the <b>Tour</b> button at the top.",
+  },
+];
+
+function openTour(): void {
+  setRunning(false);
+  startTour(tourSteps);
 }
 
 function pickHouseholds(): void {
@@ -400,7 +543,8 @@ function pickHouseholds(): void {
 }
 
 function reset(): void {
-  const seed = Math.max(1, Math.floor(Number($<HTMLInputElement>("seed").value) || 42));
+  const seed = currentSeed();
+  activeScenario = null;
   const policy = { ...economy.policy };
   economy = new Economy(defaultConfig({ structural: { seed }, policy }));
   // A fresh economy starts with the policy currently on the sliders; min wage re-bases on new wages.
@@ -424,6 +568,8 @@ function downloadCsv(): void {
 // ------------------------------------------------------------ boot
 
 function boot(): void {
+  installTips();
+  buildScenarios();
   buildSliders($("fiscal"), fiscal);
   buildSliders($("monetary"), monetary);
   buildSliders($("markets"), markets);
@@ -455,6 +601,8 @@ function boot(): void {
     }),
   );
   $("download").addEventListener("click", downloadCsv);
+  $("tour-btn").addEventListener("click", openTour);
+  attachControlTips();
 
   let resizeQueued = false;
   window.addEventListener("resize", () => {
@@ -471,6 +619,8 @@ function boot(): void {
 
   // Show a couple of years on first load so the charts have something in them.
   advance(24);
+
+  if (!tourSeen()) openTour();
 }
 
 boot();

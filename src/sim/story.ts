@@ -1,0 +1,294 @@
+import type { Economy, MacroSnapshot } from "./economy.ts";
+
+/**
+ * Turns the numbers into a short plain-English account of what just happened
+ * and why, for readers who don't speak economics. Rule-based: it compares the
+ * economy now with how it was before the last thing that changed (or a year
+ * ago if nothing did), and links each big move to its usual cause.
+ */
+export interface Story {
+  /** A few words, e.g. "Recession". */
+  headline: string;
+  tone: "good" | "bad" | "mixed" | "calm";
+  /** What the comparison is against, e.g. "Since the confidence crash 14 months ago". */
+  period: string;
+  sentences: string[];
+}
+
+const pct = (v: number, digits = 1) => `${(v * 100).toFixed(digits)}%`;
+const pts = (v: number) => `${Math.abs(v * 100).toFixed(1)} points`;
+
+/** Average of a few months of history ending at `month` (inclusive). */
+function around(h: MacroSnapshot[], month: number, span = 3): Record<string, number> {
+  const slice = h.filter((s) => s.month <= month && s.month > month - span);
+  const use = slice.length > 0 ? slice : [h[0]];
+  const out: Record<string, number> = {};
+  for (const key of Object.keys(use[0]) as Array<keyof MacroSnapshot>) {
+    out[key] = use.reduce((a, s) => a + s[key], 0) / use.length;
+  }
+  // Real spending by buyer, so price changes don't masquerade as volume changes.
+  out.realConsumption = out.consumption / out.priceLevel;
+  out.realInvestment = out.investment / out.priceLevel;
+  out.realGov = out.govPurchases / out.priceLevel;
+  // Output per employed person: a rough productivity measure.
+  out.productivity = out.realGdp / Math.max(0.01, 1 - out.unemployment);
+  return out;
+}
+
+const change = (a: number, b: number) => (a > 0 ? b / a - 1 : 0);
+
+/** The first clause of an event, e.g. "Recession" or "Income tax set to 30%". */
+function shortEvent(text: string): string {
+  return text.replace(/^Scenario started: /, "").split(/[:.](?:\s|$)/)[0];
+}
+
+export function tellStory(e: Economy): Story {
+  const h = e.history;
+  const now = e.month;
+  const target = e.policy.inflationTarget;
+  const latest = e.events[e.events.length - 1];
+
+  if (latest && latest.month === now) {
+    return {
+      headline: "Something just changed",
+      tone: "calm",
+      period: "Right now",
+      sentences: [
+        `You just made a change: ${latest.text.replace(/^Scenario started: /, "")}`,
+        "Nothing has happened yet because no time has passed. Press Run (or +1 year) and this panel will explain what follows.",
+      ],
+    };
+  }
+
+  // Compare against the moment just before the last change, if it was in the last five years.
+  let from: number;
+  let period: string;
+  if (latest && now - latest.month <= 60) {
+    from = latest.month - 1;
+    const ago = now - latest.month;
+    period = `Since: ${shortEvent(latest.text)} (${ago} month${ago === 1 ? "" : "s"} ago)`;
+  } else {
+    from = now - 13;
+    period = "Over the last 12 months";
+  }
+  const before = around(h, from);
+  const after = around(h, now - 1);
+  // Match the headline tiles, which show the latest month.
+  after.unemployment = h[h.length - 1].unemployment;
+  const months = now - 1 - from;
+  const sentences: string[] = [];
+
+  // ---- output and who is buying
+  const gdp = change(before.realGdp, after.realGdp);
+  const productivity = change(before.productivity, after.productivity);
+  const cons = change(before.realConsumption, after.realConsumption);
+  const shrank = gdp < -0.02;
+  const grew = gdp > 0.02;
+
+  // The worst point in between, so a slump that has already recovered isn't missed.
+  let trough = { month: from, v: before };
+  let peakU = { month: from, v: before };
+  let peakI = { month: from, v: before };
+  for (let m = from + 1; m < now - 1; m++) {
+    const v = around(h, m);
+    if (v.realGdp < trough.v.realGdp) trough = { month: m, v };
+    if (v.unemployment > peakU.v.unemployment) peakU = { month: m, v };
+    if (v.inflation > peakI.v.inflation) peakI = { month: m, v };
+  }
+  const dip = change(before.realGdp, trough.v.realGdp);
+  const hadSlump = dip < -0.04 && trough.v.realGdp < after.realGdp * 0.97;
+
+  // Causes that the spending numbers alone may not show.
+  const loans = change(before.firmLoans, after.firmLoans);
+  const contextWhy = (dir: 1 | -1): string[] => {
+    const out: string[] = [];
+    if (dir < 0 && e.policy.confidence < 0.97) out.push("households are nervous and holding back");
+    if (dir < 0 && loans < -0.15) out.push("banks are lending less");
+    return out;
+  };
+
+  if (hadSlump) {
+    const why = reasons(before, trough.v, -1);
+    if (why.length === 0) why.push(...contextWhy(-1));
+    sentences.push(
+      `Output fell by ${pct(-dip)} at its worst, ${when(trough.month, from)}` +
+        (why.length ? `, because ${joinList(why)}.` : ".") +
+        (Math.abs(gdp) <= 0.02
+          ? " It has since recovered to about where it started."
+          : ` It has since recovered, and is now ${pct(Math.abs(gdp))} ${gdp > 0 ? "above" : "below"} where it started.`),
+    );
+  } else if (shrank || grew) {
+    const why = reasons(before, after, shrank ? -1 : 1);
+    if (why.length === 0) why.push(...contextWhy(shrank ? -1 : 1));
+    sentences.push(
+      `The economy ${shrank ? "shrank" : "grew"} by ${pct(Math.abs(gdp))}` +
+        (why.length ? ` because ${joinList(why)}.` : "."),
+    );
+  } else {
+    sentences.push("The economy produced about the same amount as before.");
+  }
+
+  // ---- jobs
+  const du = after.unemployment - before.unemployment;
+  const spike = peakU.v.unemployment - Math.max(before.unemployment, after.unemployment);
+  if (spike > 0.03) {
+    sentences.push(
+      `Unemployment shot up from ${pct(before.unemployment)} to ${pct(peakU.v.unemployment)} ${when(peakU.month, from)}: ` +
+        "when firms sell less they need fewer workers, so they laid people off. " +
+        `As sales picked up again firms rehired, and it is now ${pct(after.unemployment)}.`,
+    );
+  } else if (du > 0.01) {
+    sentences.push(
+      `Unemployment rose from ${pct(before.unemployment)} to ${pct(after.unemployment)}. ` +
+        (shrank || cons < 0
+          ? "When firms sell less they need fewer workers, so they laid people off."
+          : productivity > 0.05
+            ? "Each worker now produces more, so firms need fewer people to make what they can sell."
+            : "Firms are hiring fewer people than are looking for work."),
+    );
+  } else if (du < -0.01) {
+    sentences.push(
+      `Unemployment fell from ${pct(before.unemployment)} to ${pct(after.unemployment)} as busier firms hired more workers.`,
+    );
+  } else {
+    sentences.push(`Unemployment stayed around ${pct(after.unemployment)}.`);
+  }
+
+  // ---- prices
+  const infl = h[h.length - 1].inflation;
+  // Prices rising while output falls points at costs, not demand.
+  const costPush = (b: Record<string, number>) =>
+    change(before.productivity, b.productivity) < -0.04 || change(before.realGdp, b.realGdp) < -0.02;
+  if (peakI.v.inflation > Math.max(target + 0.02, infl + 0.02, before.inflation + 0.02)) {
+    sentences.push(
+      `Prices jumped: inflation hit ${pct(peakI.v.inflation)} ${when(peakI.month, from)}` +
+        (costPush(peakI.v)
+          ? ", because making goods got more expensive and firms passed the extra cost on to customers."
+          : ", because spending ran ahead of what firms could make.") +
+        ` It has since eased to ${pct(infl)}.`,
+    );
+  } else if (infl > target + 0.015) {
+    let why = "";
+    if (costPush(after)) why = " Making goods got more expensive, and firms passed the extra cost on to customers.";
+    else if (after.unemployment < e.policy.naturalUnemployment)
+      why = " Demand is strong: goods sell out, so firms raise prices, and they compete for scarce workers by offering higher pay.";
+    sentences.push(`Prices are rising ${pct(infl)} a year, above the ${pct(target)} target.${why}`);
+  } else if (infl < target - 0.015) {
+    sentences.push(
+      infl < 0
+        ? `Prices are falling (${pct(infl)} a year). With weak demand, unsold goods pile up and firms cut prices to shift them.`
+        : `Prices are rising only ${pct(infl)} a year, below the ${pct(target)} target, because demand is weak.`,
+    );
+  } else {
+    sentences.push(`Inflation is ${pct(infl)}, close to the ${pct(target)} target.`);
+  }
+
+  // ---- the central bank
+  const rateNow = h[h.length - 1].policyRate;
+  const dr = after.policyRate - before.policyRate;
+  if (!e.policy.taylorRule) {
+    sentences.push(
+      `The interest rate is fixed at ${pct(rateNow, 2)} by hand, so the central bank isn't reacting to what happens.` +
+        (rateNow > before.policyRate + 0.01 ? " Higher rates make borrowing costly and saving attractive, which slows spending." : ""),
+    );
+  } else if (dr > 0.005) {
+    sentences.push(
+      `The central bank raised interest rates from ${pct(before.policyRate)} to ${pct(after.policyRate)} to cool inflation by making borrowing more expensive.`,
+    );
+  } else if (dr < -0.005) {
+    sentences.push(
+      `The central bank cut interest rates from ${pct(before.policyRate)} to ${pct(after.policyRate)} to make borrowing cheaper and support jobs.`,
+    );
+  }
+  if (e.policy.taylorRule && rateNow < 0.001 && after.unemployment > e.policy.naturalUnemployment + 0.02) {
+    sentences.push("Rates are already at zero and can't go lower, so the central bank has run out of room to help.");
+  }
+
+  // ---- living standards
+  const rw = change(before.realWage, after.realWage);
+  if (rw < -0.03) {
+    sentences.push(`Real wages (what a month's pay can buy) fell by ${pct(-rw)}, because prices rose faster than pay.`);
+  } else if (rw > 0.03) {
+    sentences.push(
+      `Real wages (what a month's pay can buy) rose by ${pct(rw)}` +
+        (infl < 0
+          ? ", because prices fell while pay held up better."
+          : productivity > 0.03 && !shrank
+            ? ", because workers produce more."
+            : ", because pay rose faster than prices."),
+    );
+  }
+
+  // ---- government finances
+  const dd = after.debtToGdp - before.debtToGdp;
+  if (dd > 0.03) {
+    sentences.push(
+      `Government debt rose by ${pts(dd)} to ${pct(after.debtToGdp, 0)} of GDP. ` +
+        (du > 0.01
+          ? "In a slump, tax income falls and more people need benefits, so the government borrows more."
+          : "The government is spending more than it collects in taxes."),
+    );
+  } else if (dd < -0.03) {
+    sentences.push(`Government debt fell by ${pts(dd)} to ${pct(after.debtToGdp, 0)} of GDP, as taxes now cover more than spending.`);
+  }
+
+  // ---- firms and banks
+  const bust = h.filter((s) => s.month > from && s.month < now).reduce((a, s) => a + s.bankruptcies, 0);
+  if (bust >= 3) {
+    sentences.push(
+      `${bust} firms went bust in ${months} months. Their workers lost their jobs and the bank wrote off what they owed.`,
+    );
+  }
+  if (loans < -0.15) {
+    sentences.push(`Bank lending to firms fell by ${pct(-loans, 0)}, so firms have less money to pay wages and invest.`);
+  } else if (loans > 1) {
+    sentences.push(
+      `Bank lending to firms is now ${(loans + 1).toFixed(0)} times what it was. Credit booms like this often come before a bust.`,
+    );
+  } else if (loans > 0.25) {
+    sentences.push(`Bank lending to firms grew by ${pct(loans, 0)}. Credit booms like this often come before a bust.`);
+  }
+
+  // ---- headline
+  const hot = infl > target + 0.02;
+  const cold = infl < target - 0.02;
+  let headline: string;
+  let tone: Story["tone"];
+  if (hot && (du > 0.01 || shrank)) [headline, tone] = ["Stagflation: prices up, jobs down", "bad"];
+  else if (shrank && du > 0.01) [headline, tone] = ["Recession", "bad"];
+  else if (hadSlump && !shrank) [headline, tone] = ["Recovering after a slump", "mixed"];
+  else if (du > 0.015) [headline, tone] = grew ? ["Growing, but with fewer jobs", "mixed"] : ["Jobs are being lost", "bad"];
+  else if (hot) [headline, tone] = [grew || du < -0.01 ? "Boom, but overheating" : "Inflation running hot", "mixed"];
+  else if (grew && du <= 0.005) [headline, tone] = ["Growing", "good"];
+  else if (du < -0.015) [headline, tone] = ["Recovering", "good"];
+  else if (cold) [headline, tone] = ["Weak demand", "mixed"];
+  else [headline, tone] = ["Steady", "calm"];
+
+  return { headline, tone, period, sentences };
+}
+
+/** Which buyers (or productivity) moved output in direction `dir` between two moments. */
+function reasons(a: Record<string, number>, b: Record<string, number>, dir: 1 | -1): string[] {
+  const cons = change(a.realConsumption, b.realConsumption) * dir;
+  const inv = change(a.realInvestment, b.realInvestment) * dir;
+  const gov = change(a.realGov, b.realGov) * dir;
+  const prod = change(a.productivity, b.productivity) * dir;
+  const out: string[] = [];
+  const word = dir > 0 ? "more" : "less";
+  if (cons > 0.02) out.push(`households bought ${pct(cons, 0)} ${word}`);
+  if (inv > 0.05) out.push(dir > 0 ? `firms invested ${pct(inv, 0)} more` : `firms cut investment by ${pct(inv, 0)}`);
+  if (gov > 0.05) out.push(`the government bought ${pct(gov, 0)} ${word}`);
+  if (prod > 0.05) out.push(`each worker produced ${word}`);
+  return out;
+}
+
+/** "5 months in" style timing, relative to the start of the comparison. */
+function when(month: number, from: number): string {
+  const m = month - from;
+  return `${m} month${m === 1 ? "" : "s"} in`;
+}
+
+function joinList(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}

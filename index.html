@@ -14,8 +14,8 @@
       </div>
       <div class="transport">
         <button id="play" class="primary">▶ Run</button>
-        <button id="step" title="Advance one month">+1 month</button>
-        <button id="step-year" title="Advance twelve months">+1 year</button>
+        <button id="step">+1 month</button>
+        <button id="step-year">+1 year</button>
         <label class="inline">Speed
           <select id="speed">
             <option value="1">1 month/tick</option>
@@ -25,28 +25,38 @@
         </label>
         <label class="inline">Seed <input id="seed" type="number" value="42" min="1" step="1" /></label>
         <button id="reset">Reset</button>
-        <button id="download" title="Download every monthly indicator as a table">Download data (CSV)</button>
+        <button id="download">Download data (CSV)</button>
+        <button id="tour-btn">Tour</button>
         <span id="clock" class="clock">Year 0, month 0</span>
       </div>
     </header>
 
     <main class="layout">
       <aside class="controls">
-        <section>
+        <section id="scenario-section">
+          <h2>Try a scenario</h2>
+          <p class="section-help">New to economics? Pick one. We start a fresh economy, play two normal years, then make the change and play three more so you can watch what happens.</p>
+          <div id="scenarios" class="scenarios"></div>
+        </section>
+        <section id="fiscal-section">
           <h2>Fiscal policy</h2>
+          <p class="section-help">What the government taxes and spends.</p>
           <div id="fiscal"></div>
         </section>
         <section>
           <h2>Monetary policy</h2>
-          <label class="toggle"><input type="checkbox" id="taylor" checked /> Central bank follows a Taylor rule</label>
+          <p class="section-help">How the central bank sets interest rates.</p>
+          <span class="toggle"><label><input type="checkbox" id="taylor" checked /> Central bank sets rates automatically</label><span id="taylor-tip"></span></span>
           <div id="monetary"></div>
         </section>
         <section>
           <h2>Markets &amp; banks</h2>
+          <p class="section-help">Rules for jobs, banks and how people feel.</p>
           <div id="markets"></div>
         </section>
-        <section>
+        <section id="shock-section">
           <h2>Shocks</h2>
+          <p class="section-help">Sudden surprises. Try one while the economy is running.</p>
           <div class="shocks">
             <button data-shock="productivityBoom">Technology boom</button>
             <button data-shock="supplyShock">Supply shock</button>
@@ -57,12 +67,13 @@
           </div>
         </section>
         <section>
-          <h2>What happened</h2>
+          <h2>Timeline of changes</h2>
           <ol id="events" class="events"></ol>
         </section>
       </aside>
 
       <div class="content">
+        <section class="card story" id="story" aria-live="polite"></section>
         <section class="kpis" id="kpis"></section>
 
         <h2 class="section-title">Macro: what the whole economy does</h2>
