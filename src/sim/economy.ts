@@ -1,11 +1,10 @@
 import {
-  bankEquity,
-  type Bank,
   type CentralBank,
   type Firm,
   type Government,
   type Household,
 } from "./agents.ts";
+import { Banking } from "./banking.ts";
 import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
@@ -42,6 +41,12 @@ export interface MacroSnapshot {
   top10WealthShare: number;
   bankruptcies: number;
   firmLoans: number;
+  householdLoans: number;
+  /** Households that stopped paying and had their loan written off. */
+  householdDefaults: number;
+  bankFailures: number;
+  /** Average annual rate banks charge firms. */
+  loanRate: number;
   bankEquity: number;
   /** Wages / nominal GDP. */
   laborShare: number;
@@ -123,7 +128,8 @@ export class Economy {
   month = 0;
   households: Household[] = [];
   firms: Firm[] = [];
-  bank: Bank;
+  /** Competing banks: savings, loans to firms and households. */
+  banking: Banking;
   government: Government;
   centralBank: CentralBank;
   /**
@@ -144,6 +150,8 @@ export class Economy {
   history: MacroSnapshot[] = [];
   events: EventLogEntry[] = [];
 
+  /** Own random stream: who wants a big purchase doesn't disturb the rest of the model's luck. */
+  private readonly bigPurchaseRng: Rng;
   private firmGeneration = 0;
   private bankruptciesThisMonth = 0;
   /** Monthly expected inflation, partially anchored to the target. */
@@ -163,12 +171,13 @@ export class Economy {
     this.structural = { ...config.structural };
     this.policy = { ...config.policy };
     this.rng = new Rng(this.structural.seed);
+    this.bigPurchaseRng = new Rng((this.structural.seed ^ 0x2f0b4c47) >>> 0);
     this.expectedInflation = this.policy.inflationTarget / 12;
     this.trendProductivity = this.structural.initialProductivity;
-    this.bank = { cash: 0, loanBook: 0, writeOffs: 0, profit: 0 };
-    this.government = { cash: 0, taxes: 0, benefits: 0, purchases: 0, interest: 0 };
+    this.government = { cash: 0, taxes: 0, benefits: 0, purchases: 0, interest: 0, bailouts: 0 };
     this.centralBank = { rate: this.policy.neutralRate + this.policy.inflationTarget };
 
+    this.banking = new Banking(this, 0.1 * this.structural.firms * this.structural.initialFirmCash * 2);
     this.createAgents();
     this.politics = new Politics(this.structural.seed, this.structural.households, this.policy.government, this.policy.electionEvery);
     this.totalSkill = this.households.reduce((s, h) => s + h.skill, 0);
@@ -215,6 +224,11 @@ export class Economy {
         lastSupplier: null,
         spendingFactor: 1,
         seeksWork: true,
+        bank: i % this.banking.banks.length,
+        loan: 0,
+        debtPayment: 0,
+        missedPayments: 0,
+        creditBan: 0,
       });
     }
     for (const h of this.households) h.ownership /= ownershipTotal;
@@ -234,12 +248,11 @@ export class Economy {
       f.inventory = f.expectedSales * s.inventoryTarget;
     }
 
-    this.bank.cash = 0.1 * s.firms * s.initialFirmCash * 2;
     // The government's starting debt is the counterpart of everyone's initial cash.
     this.government.cash = -(
       this.households.reduce((a, h) => a + h.cash, 0) +
       this.firms.reduce((a, f) => a + f.cash, 0) +
-      this.bank.cash
+      this.banking.cash
     );
   }
 
@@ -250,6 +263,7 @@ export class Economy {
       id,
       generation: this.firmGeneration++,
       cash,
+      bank: this.firms.length < s.firms ? id % this.banking.banks.length : this.banking.randomBank(),
       loan: 0,
       price: avg ? avg.price : s.initialPrice,
       markup: avg ? avg.markup : s.initialPrice / (s.initialWage / s.initialProductivity) - 1,
@@ -288,16 +302,16 @@ export class Economy {
   // ---------------------------------------------------------------- money
 
   /** The only way money moves. Returns the amount actually paid (never overdraws households/firms). */
-  private pay(from: { cash: number }, to: { cash: number }, amount: number, allowOverdraft = false): number {
+  readonly pay = (from: { cash: number }, to: { cash: number }, amount: number, allowOverdraft = false): number => {
     if (!(amount > 0)) return 0;
     const paid = allowOverdraft ? amount : Math.min(amount, Math.max(0, from.cash));
     from.cash -= paid;
     to.cash += paid;
     return paid;
-  }
+  };
 
   totalCash(): number {
-    let t = this.bank.cash + this.government.cash + this.external.cash;
+    let t = this.banking.cash + this.government.cash + this.external.cash;
     for (const h of this.households) t += h.cash;
     for (const f of this.firms) t += f.cash;
     return t;
@@ -345,11 +359,10 @@ export class Economy {
     const p = this.policy;
     const prev = this.history[this.history.length - 1];
     this.bankruptciesThisMonth = 0;
-    this.bank.writeOffs = 0;
-    this.bank.profit = 0;
+    this.banking.beginMonth();
     const gov = this.government;
     this.trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
-    gov.taxes = gov.benefits = gov.purchases = gov.interest = 0;
+    gov.taxes = gov.benefits = gov.purchases = gov.interest = gov.bailouts = 0;
     for (const h of this.households) {
       h.income = 0;
       h.consumption = 0;
@@ -410,8 +423,8 @@ export class Economy {
       }
     }
 
-    // 5. Interest flows.
-    this.interestFlows();
+    // 5. Interest on savings, loans and government debt; households repay their loans.
+    this.banking.settle(avgWagePrev, [this.external]);
 
     // Every firm's shelves are stocked; sales start from zero.
     for (const f of this.firms) {
@@ -451,9 +464,9 @@ export class Economy {
     // 7. Firm accounts, dividends, prices, exits.
     const dividendPool = { cash: 0 };
     for (const f of this.firms) this.closeFirmBooks(f, dividendPool);
-    this.bankDividends(dividendPool);
-    this.distributeDividends(dividendPool);
     this.exitsAndEntries();
+    this.banking.endMonth(dividendPool, prev.nominalGdp);
+    this.distributeDividends(dividendPool);
     if (p.wealthTax > 0) this.collectWealthTax(this.flows.avgWagePrev);
 
     // 8. Technology.
@@ -544,28 +557,13 @@ export class Economy {
     const buffer = neededBill * 0.2;
     if (f.cash < neededBill + buffer) {
       const ask = neededBill + buffer - f.cash;
-      const granted = this.requestLoan(f, ask);
+      const granted = this.banking.lendToFirm(f, ask);
       if (granted < ask) {
         // Can't afford the whole plan: scale labour demand to what cash allows.
         const affordable = Math.max(0, f.cash) / Math.max(1e-9, f.wageOffer * 1.05);
         f.desiredLabour = Math.min(f.desiredLabour, affordable);
       }
     }
-  }
-
-  private requestLoan(f: Firm, amount: number): number {
-    const p = this.policy;
-    const monthlyRevenue = Math.max(f.revenue, f.expectedSales * f.price * 0.5);
-    const leverageRoom = Math.max(0, p.maxLeverage * monthlyRevenue - f.loan);
-    const equity = bankEquity(this.bank);
-    const capitalRoom = Math.max(0, equity / p.capitalRequirement - this.bank.loanBook);
-    const granted = Math.min(amount, leverageRoom, capitalRoom);
-    if (granted <= 0) return 0;
-    // Bank can go into overdraft at the central bank (the government's account stands in for it).
-    this.pay(this.bank, f, granted, true);
-    f.loan += granted;
-    this.bank.loanBook += granted;
-    return granted;
   }
 
   private labourMarket(avgWage: number): void {
@@ -623,66 +621,6 @@ export class Economy {
     for (const f of this.firms) f.unfilled = Math.max(0, vacancy(f));
   }
 
-  private interestFlows(): void {
-    const rate = this.centralBank.rate / 12;
-    const loanRate = rate + this.policy.loanSpread / 12;
-    const depositRate = Math.max(0, rate - 0.01 / 12);
-    const gov = this.government;
-    const bank = this.bank;
-
-    for (const f of this.firms) {
-      if (f.loan <= 0) continue;
-      const due = f.loan * loanRate;
-      const paid = this.pay(f, bank, due);
-      bank.profit += paid;
-      // Unpaid interest is capitalised onto the loan.
-      if (paid < due) {
-        f.loan += due - paid;
-        bank.loanBook += due - paid;
-      }
-    }
-    for (const h of this.households) {
-      if (h.cash > 0) {
-        const i = h.cash * depositRate;
-        this.pay(bank, h, i, true);
-        bank.profit -= i;
-        h.income += i;
-      }
-    }
-    for (const f of this.firms) {
-      if (f.cash > 0) {
-        const i = f.cash * depositRate;
-        this.pay(bank, f, i, true);
-        bank.profit -= i;
-      }
-    }
-    // The government pays the policy rate on its debt (to the banking system).
-    if (gov.cash < 0) {
-      const i = -gov.cash * rate;
-      this.pay(gov, bank, i, true);
-      gov.interest += i;
-      bank.profit += i;
-    }
-    // A bank overdrawn at the central bank pays the policy rate (central bank profits go to government).
-    if (bank.cash < 0) {
-      const i = -bank.cash * rate;
-      this.pay(bank, gov, i, true);
-      bank.profit -= i;
-    }
-    // Foreigners' holdings of this country's money earn the deposit rate; money they owe costs it.
-    const ext = this.external;
-    if (ext.cash !== 0) {
-      const i = Math.abs(ext.cash) * depositRate;
-      if (ext.cash > 0) {
-        this.pay(bank, ext, i, true);
-        bank.profit -= i;
-      } else {
-        this.pay(ext, bank, i, true);
-        bank.profit += i;
-      }
-    }
-  }
-
   /** Pay for imports: the goods in this country's money to currency traders, the tariff to the government. */
   payForImports(buyer: { cash: number }, cost: number, tariff: number, units: number): void {
     this.pay(buyer, this.external, cost);
@@ -719,7 +657,7 @@ export class Economy {
   }
 
   /** Buy `budget` worth of goods by visiting a few firms and buying from the cheapest first. */
-  private shop(buyer: { cash: number }, budget: number, visits: number, habit: number | null): { units: number; spent: number; supplier: number | null } {
+  private shop(buyer: { cash: number }, budget: number, visits: number, habit: number | null, maxPrice = Infinity): { units: number; spent: number; supplier: number | null } {
     const r = this.rng;
     const candidates: Firm[] = [];
     if (habit !== null && this.firms[habit]) candidates.push(this.firms[habit]);
@@ -733,6 +671,7 @@ export class Economy {
     let supplier: number | null = null;
     for (const f of candidates) {
       if (remaining <= 1e-9) break;
+      if (f.price > maxPrice) break;
       if (f.inventory <= 1e-9) continue;
       const q = Math.min(f.inventory, remaining / f.price);
       const cost = this.pay(buyer, f, q * f.price, buyer === this.government);
@@ -758,14 +697,46 @@ export class Economy {
       const desired =
         h.spendingFactor *
         p.confidence *
-        (s.mpcIncome * rateEffect * h.expectedIncome + s.mpcWealth * Math.max(0, h.cash));
+        (s.mpcIncome * rateEffect * Math.max(0, h.expectedIncome - h.debtPayment) + s.mpcWealth * Math.max(0, h.cash));
+      // Short of cash this month: borrow the difference if the bank agrees.
+      if (desired > h.cash) this.banking.lendToHousehold(h, desired - Math.max(0, h.cash));
       const budget = Math.min(desired, Math.max(0, h.cash));
       const abroad = this.foreign ? this.foreign.buy(h, budget) : NOTHING_BOUGHT;
       const res = this.shop(h, budget - abroad.spent, s.shopVisits, h.lastSupplier);
       if (res.supplier !== null) h.lastSupplier = res.supplier;
-      h.consumption = res.spent + abroad.spent;
+      h.consumption = res.spent + abroad.spent + this.bigPurchase(h).spent;
       this.flows.households += h.consumption;
     }
+  }
+
+  /**
+   * Now and then a household in work wants something big, like a car. It pays
+   * what it can from savings above two months' income and borrows the rest.
+   * People do this less when borrowing is dear or confidence is low.
+   */
+  private bigPurchase(h: Household): { units: number; spent: number } {
+    const none = { units: 0, spent: 0 };
+    const s = this.structural;
+    const p = this.policy;
+    const wants = this.bigPurchaseRng.next();
+    const size = this.bigPurchaseRng.uniform(0.6, 1.4);
+    if (h.employer === null || h.spendingFactor <= 0) return none;
+    const realRate = this.banking.averageFirmRate() - this.expectedInflation * 12;
+    const rateFactor = Math.max(0, 1 - s.investmentRateSensitivity * (realRate - p.neutralRate - s.normalLoanSpread));
+    // Nerves hit big purchases harder than the weekly shop.
+    if (wants >= s.bigPurchaseChance * h.spendingFactor * Math.pow(p.confidence, 2) * Math.min(1.5, rateFactor)) return none;
+
+    const price = size * s.bigPurchaseMonths * h.expectedIncome;
+    const own = Math.min(price, Math.max(0, h.cash - 2 * h.expectedIncome));
+    // Settles for something cheaper if the bank won't lend enough, but not less than half.
+    if (own + this.banking.householdRoom(h) < price / 2) return none;
+    const borrowed = this.banking.lendToHousehold(h, price - own);
+    // People compare prices more carefully for something this big.
+    const market = this.history[this.history.length - 1].producerPrice;
+    const res = this.shop(h, own + borrowed, 2 * s.shopVisits, null, 1.1 * market);
+    // Couldn't find enough at a fair price: hand back what wasn't needed.
+    if (borrowed > 0) this.banking.repayHousehold(h, own + borrowed - res.spent);
+    return res;
   }
 
   private potentialOutput(): number {
@@ -796,8 +767,8 @@ export class Economy {
   private firmInvestment(): number {
     const s = this.structural;
     const p = this.policy;
-    const realLoanRate = this.centralBank.rate + p.loanSpread - this.expectedInflation * 12;
-    const rateFactor = Math.max(0, 1 - s.investmentRateSensitivity * (realLoanRate - p.neutralRate - p.loanSpread));
+    const realLoanRate = this.banking.averageFirmRate() - this.expectedInflation * 12;
+    const rateFactor = Math.max(0, 1 - s.investmentRateSensitivity * (realLoanRate - p.neutralRate - s.normalLoanSpread));
     let total = 0;
     for (const f of this.firms) {
       f.investment = 0;
@@ -806,7 +777,7 @@ export class Economy {
       const spare = f.cash - 1.2 * f.desiredLabour * f.wageOffer;
       if (budget > spare) {
         const own = Math.max(0, spare);
-        budget = own + this.requestLoan(f, budget - own);
+        budget = own + this.banking.lendToFirm(f, budget - own);
       }
       if (budget <= 0) continue;
       const abroad = this.foreign ? this.foreign.buy(f, budget) : NOTHING_BOUGHT;
@@ -821,16 +792,14 @@ export class Economy {
     const s = this.structural;
     const p = this.policy;
     const gov = this.government;
-    const loanRate = (this.centralBank.rate + p.loanSpread) / 12;
+    const loanRate = this.banking.firmRate(this.banking.banks[f.bank]) / 12;
 
     f.profit = f.revenue - f.wageBill - f.investment - f.loan * loanRate;
     if (f.profit > 0) gov.taxes += this.pay(f, gov, f.profit * p.corporateTax);
 
     // Repay a slice of the loan if cash allows.
     if (f.loan > 0) {
-      const repay = this.pay(f, this.bank, Math.min(f.loan, f.loan * s.loanRepayment + Math.max(0, f.cash - 4 * f.wageBill)));
-      f.loan -= repay;
-      this.bank.loanBook -= repay;
+      this.banking.repayFirm(f, f.loan * s.loanRepayment + Math.max(0, f.cash - 4 * f.wageBill));
     }
 
     // Dividends out of profit, only once a cash buffer is in place.
@@ -876,17 +845,6 @@ export class Economy {
     }
   }
 
-  private bankDividends(pool: { cash: number }): void {
-    const b = this.bank;
-    const equity = bankEquity(b);
-    const required = this.policy.capitalRequirement * b.loanBook;
-    const comfortable = Math.max(required * 1.5, 0.02 * this.history[this.history.length - 1].nominalGdp);
-    if (equity > comfortable && b.profit > 0) {
-      const div = Math.min(b.profit * 0.8, equity - comfortable);
-      this.pay(b, pool, div, true);
-    }
-  }
-
   private distributeDividends(pool: { cash: number }): void {
     const total = pool.cash;
     if (total <= 0) return;
@@ -911,12 +869,8 @@ export class Economy {
 
       // Liquidate: cash repays the bank, the rest of the loan is written off,
       // any residual cash goes to owners, workers are laid off.
-      const repay = this.pay(f, this.bank, Math.min(f.loan, f.cash));
-      this.bank.loanBook -= repay;
-      const loss = f.loan - repay;
-      this.bank.loanBook -= loss;
-      this.bank.writeOffs += loss;
-      f.loan = 0;
+      this.banking.repayFirm(f, f.loan);
+      this.banking.writeOffFirm(f);
       const pool = { cash: 0 };
       this.pay(f, pool, f.cash);
       this.distributeDividends(pool);
@@ -1031,10 +985,18 @@ export class Economy {
   forgiveLoan(generation: number): void {
     const f = this.firmByGeneration(generation);
     if (!f || f.loan <= 0) return;
-    this.bank.loanBook -= f.loan;
-    this.bank.writeOffs += f.loan;
-    this.log(`Bank forgives firm #${f.generation}'s debt of ${f.loan.toFixed(0)}.`);
-    f.loan = 0;
+    const bank = this.banking.banks[f.bank].name;
+    const amount = this.banking.writeOffFirm(f);
+    this.log(`${bank} forgives firm #${f.generation}'s debt of ${amount.toFixed(0)}.`);
+  }
+
+  /** The bank writes off a household's whole loan. Unlike a default, it can borrow again straight away. */
+  forgiveHouseholdLoan(id: number): void {
+    const h = this.households[id];
+    if (!h || h.loan <= 0) return;
+    const bank = this.banking.banks[h.bank].name;
+    const amount = this.banking.writeOffHousehold(h);
+    this.log(`${bank} forgives household #${id}'s debt of ${amount.toFixed(0)}.`);
   }
 
   // ---------------------------------------------------------------- shocks & policy
@@ -1067,10 +1029,10 @@ export class Economy {
       }
       case "creditCrunch":
       {
-        // Make the requirement bind: the bank can't lend more until its loan book shrinks.
-        const equity = bankEquity(this.bank);
-        const binding = this.bank.loanBook > 0 ? (equity / this.bank.loanBook) * 1.1 : 0;
-        p.capitalRequirement = Math.min(0.5, Math.max(p.capitalRequirement * (1 + 1.5 * k), k >= 1 ? binding : 0));
+        // Make the requirement bind: banks can't lend more until their loans shrink.
+        const { equity, loanBook } = this.banking;
+        const binding = loanBook > 0 ? (equity / loanBook) * (1 + 0.1 * k) : 0;
+        p.capitalRequirement = Math.min(0.5, Math.max(p.capitalRequirement * (1 + 1.5 * k), binding));
         p.loanSpread += 0.03 * k;
         this.log(
           `Credit crunch: capital requirement raised to ${(p.capitalRequirement * 100).toFixed(0)}% and loan spreads up ${(3 * k).toFixed(1).replace(/\.0$/, "")} points.`,
@@ -1155,7 +1117,7 @@ export class Economy {
 
     const nominalGdp = hhSpent + govSpent + invSpent + t.exports - t.imports;
     const gov = this.government;
-    const deficit = gov.benefits + gov.purchases + gov.interest + Math.max(0, -t.transfers) - gov.taxes;
+    const deficit = gov.benefits + gov.purchases + gov.interest + gov.bailouts + Math.max(0, -t.transfers) - gov.taxes;
     const potential = this.potentialOutput();
 
     return {
@@ -1177,8 +1139,12 @@ export class Economy {
       incomeGini: month === 0 ? 0 : gini(hh.map((x) => x.income)),
       top10WealthShare: topShare(hh.map((x) => x.cash), 0.1),
       bankruptcies: this.bankruptciesThisMonth,
-      firmLoans: this.bank.loanBook,
-      bankEquity: bankEquity(this.bank),
+      firmLoans: this.banking.firmLoans,
+      householdLoans: this.banking.householdLoans,
+      householdDefaults: this.banking.householdDefaults,
+      bankFailures: this.banking.failures,
+      loanRate: this.banking.averageFirmRate(),
+      bankEquity: this.banking.equity,
       laborShare: month === 0 ? 0 : wagesPaid / Math.max(1e-9, nominalGdp),
       vacancies,
       inventories,

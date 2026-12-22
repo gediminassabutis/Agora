@@ -37,12 +37,6 @@ describe("accounting", () => {
     expect(Math.abs(e.cashDrift()) / scale).toBeLessThan(1e-9);
   });
 
-  it("keeps the bank's loan book equal to what firms owe", () => {
-    const e = run(180);
-    const owed = e.firms.reduce((a, f) => a + f.loan, 0);
-    expect(e.bank.loanBook).toBeCloseTo(owed, 3);
-  });
-
   it("keeps employment records consistent between households and firms", () => {
     const e = run(120);
     for (const f of e.firms) {

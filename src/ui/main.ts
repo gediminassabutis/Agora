@@ -1,4 +1,5 @@
 import "./styles.css";
+import { bankEquity } from "../sim/agents.ts";
 import { type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import type { Economy, MacroSnapshot, ShockKind } from "../sim/economy.ts";
 import { parties, type PartyId } from "../sim/politics.ts";
@@ -100,7 +101,8 @@ const monetary: SliderDef[] = [
 const markets: SliderDef[] = [
   { key: "minimumWagePct", label: "Minimum wage", min: 0, max: 1.3, step: 0.05, format: (v) => (v === 0 ? "None" : `${Math.round(v * 100)}% of avg`), help: "Set relative to today's average wage, then fixed in money terms.", govControlled: true },
   { key: "capitalRequirement", label: "Bank capital requirement", min: 0.02, max: 0.4, step: 0.01, format: pct0, help: "Equity banks must hold per loan. Higher = safer but less credit." },
-  { key: "loanSpread", label: "Loan spread", min: 0, max: 0.1, step: 0.0025, format: pct1, help: "What banks charge firms above the policy rate." },
+  { key: "loanSpread", label: "Loan spread", min: 0, max: 0.1, step: 0.0025, format: pct1, help: "What banks charge firms above the policy rate, on average." },
+  { key: "householdLoanLimit", label: "Household loan limit", min: 0, max: 1.5, step: 0.1, format: noneOr(pct0), help: "Most a household may owe, compared with its yearly income." },
   { key: "confidence", label: "Household confidence", min: 0.7, max: 1.2, step: 0.01, format: (v) => v.toFixed(2), help: "Multiplies how much households want to spend." },
 ];
 
@@ -312,11 +314,14 @@ const macroDefs: MacroChartDef[] = [
     ],
   },
   {
-    title: "Bank lending to firms",
-    subtitle: "Outstanding loans. Credit booms tend to come before busts.",
+    title: "Bank lending",
+    subtitle: "What firms and households owe the banks. Credit booms tend to come before busts.",
     format: num,
     includeZero: true,
-    series: [{ label: "Firm loans", color: "--series-1", get: (s) => s.firmLoans }],
+    series: [
+      { label: "Firms", color: "--series-1", get: (s) => s.firmLoans },
+      { label: "Households", color: "--series-2", get: (s) => s.householdLoans },
+    ],
   },
 ];
 
@@ -568,7 +573,7 @@ function renderMicro(): void {
 
   const price = economy.history[economy.history.length - 1].priceLevel;
   $("household-table").innerHTML =
-    `<thead><tr><th>Household</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Take-home income</th><th>Spending</th><th>Savings</th><th>Savings in goods</th><th>Owns</th></tr></thead><tbody>` +
+    `<thead><tr><th>Household</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Take-home income</th><th>Spending</th><th>Savings</th><th>Debt</th><th>Savings in goods</th><th>Owns</th></tr></thead><tbody>` +
     shownHouseholds()
       .map((id) => {
         const x = economy.households[id];
@@ -576,7 +581,38 @@ function renderMicro(): void {
           x.employer === null
             ? `<span class="badge warn">Unemployed ${x.monthsUnemployed}m</span>`
             : `<span class="badge ok">At firm #${economy.firms[x.employer].generation}</span>`;
-        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null ? "–" : num(x.wage)}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td>${num(x.cash / price)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
+        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null ? "–" : num(x.wage)}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td>${num(x.loan)}</td><td>${num(x.cash / price)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
+      })
+      .join("") +
+    "</tbody>";
+}
+
+function renderBanks(): void {
+  const { banking, policy } = economy;
+  const customers = banking.banks.map(() => ({ households: 0, firms: 0, savings: 0 }));
+  for (const h of economy.households) {
+    customers[h.bank].households++;
+    customers[h.bank].savings += h.cash;
+  }
+  for (const f of economy.firms) {
+    customers[f.bank].firms++;
+    customers[f.bank].savings += f.cash;
+  }
+  $("bank-table").innerHTML =
+    `<thead><tr><th>Bank</th><th>Age</th><th>People</th><th>Firms</th><th>Savings</th><th>Firm loans</th><th>Household loans</th><th>Firm rate</th><th>Household rate</th><th>Savings rate</th><th>Capital / loans</th><th>Health</th></tr></thead><tbody>` +
+    banking.banks
+      .map((b, i) => {
+        const loans = b.firmLoans + b.householdLoans;
+        const ratio = loans > 0 ? bankEquity(b) / loans : Infinity;
+        const health =
+          ratio < policy.capitalRequirement
+            ? `<span class="badge warn">Can't lend</span>`
+            : ratio < 1.2 * policy.capitalRequirement
+              ? `<span class="badge">Near its limit</span>`
+              : `<span class="badge ok">Healthy</span>`;
+        const c = customers[i];
+        const capital = !Number.isFinite(ratio) ? "–" : ratio > 2 ? "over 200%" : pct(ratio, 0);
+        return `<tr><td>${b.name}</td><td>${Math.floor(b.age / 12)}y</td><td>${c.households}</td><td>${c.firms}</td><td>${num(c.savings)}</td><td>${num(b.firmLoans)}</td><td>${num(b.householdLoans)}</td><td>${pct(banking.firmRate(b))}</td><td>${pct(banking.householdRate(b))}</td><td>${pct(banking.depositRate(b))}</td><td>${capital}</td><td>${health}</td></tr>`;
       })
       .join("") +
     "</tbody>";
@@ -872,6 +908,7 @@ function render(): void {
   renderKpis();
   renderMacro();
   renderMicro();
+  renderBanks();
   renderEvents();
   inspector.update();
 }
@@ -972,7 +1009,7 @@ function attachControlTips(): void {
 const tourSteps: TourStep[] = [
   {
     title: "Welcome to Agora",
-    text: "This is a pretend world: four countries full of households and firms going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
+    text: "This is a pretend world: four countries full of households, firms and rival banks going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
   },
   {
     target: "#country-bar",

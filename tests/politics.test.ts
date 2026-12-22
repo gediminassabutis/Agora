@@ -35,7 +35,8 @@ describe("politics off (you decide)", () => {
       b.step();
     }
     expect(b.history.map((s) => s.realGdp)).toEqual(a.history.map((s) => s.realGdp));
-    expect(a.events).toEqual([]);
+    // Banks can fail on their own; nothing political may happen.
+    expect(a.events.filter((ev) => !ev.text.startsWith("Bank failure: "))).toEqual([]);
     expect(a.politics.elections).toEqual([]);
   });
 
@@ -59,7 +60,9 @@ describe("new policy levers", () => {
 
   it("a wealth tax collects money from the best-off savers", () => {
     const a = economy(1);
-    const b = economy(1, { wealthTax: 0.05 });
+    // Identical economies until the tax starts, so the tax is the only difference.
+    const b = economy(1);
+    b.setPolicy({ wealthTax: 0.05 });
     a.step();
     b.step();
     expect(b.government.taxes).toBeGreaterThan(a.government.taxes);

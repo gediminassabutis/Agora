@@ -71,6 +71,32 @@ export interface StructuralConfig {
   incomeUpdate: number;
   /** Multiplies the size of the shock buttons (1 = full size). */
   shockScale: number;
+  /** Number of competing banks. */
+  banks: number;
+  /** Capital a new or idle bank holds: the whole sector's, as a share of monthly GDP. */
+  bankCapitalShare: number;
+  /** Most a bank may lend to one customer, as a share of its own capital. */
+  largeExposureLimit: number;
+  /** Banks won't lend more to a firm whose cash and half its stock cover less than this share of its debt. */
+  minFirmCover: number;
+  /** How far savings rates normally sit below the policy rate (annual). */
+  depositMargin: number;
+  /** Loan spread that counts as normal when firms weigh up investing (annual). */
+  normalLoanSpread: number;
+  /** Extra annual interest households pay compared with firms. */
+  householdLoanPremium: number;
+  /** Monthly share of a household loan repaid. */
+  householdLoanRepayment: number;
+  /** Monthly chance a household wants something big, like a car or a new kitchen. */
+  bigPurchaseChance: number;
+  /** Average price of a big purchase, in months of the household's income. */
+  bigPurchaseMonths: number;
+  /** Savings a household out of work holds on to rather than pay the bank, in months of its usual pay. */
+  repaymentCushion: number;
+  /** Months banks refuse to lend to a household after it defaults. */
+  creditBanMonths: number;
+  /** Monthly chance a customer compares their bank with a rival. */
+  bankSwitchRate: number;
 }
 
 export interface PolicyConfig {
@@ -100,6 +126,8 @@ export interface PolicyConfig {
   capitalRequirement: number;
   /** Max firm debt as multiple of its monthly revenue. */
   maxLeverage: number;
+  /** Max household debt as a share of its yearly take-home income (0 = households can't borrow). */
+  householdLoanLimit: number;
   /** Household confidence multiplier on consumption (1 = normal). */
   confidence: number;
   /** Monthly pay below this share of the average wage is not taxed (0 = none). */
@@ -166,6 +194,19 @@ export const defaultStructural: StructuralConfig = {
   labourAdjustment: 0.3,
   incomeUpdate: 0.2,
   shockScale: 1,
+  banks: 5,
+  bankCapitalShare: 0.15,
+  largeExposureLimit: 0.25,
+  minFirmCover: 0.5,
+  depositMargin: 0.01,
+  normalLoanSpread: 0.025,
+  householdLoanPremium: 0.03,
+  householdLoanRepayment: 0.025,
+  bigPurchaseChance: 0.015,
+  bigPurchaseMonths: 5,
+  repaymentCushion: 2.5,
+  creditBanMonths: 60,
+  bankSwitchRate: 0.03,
 };
 
 export const defaultPolicy: PolicyConfig = {
@@ -184,6 +225,7 @@ export const defaultPolicy: PolicyConfig = {
   loanSpread: 0.025,
   capitalRequirement: 0.08,
   maxLeverage: 6,
+  householdLoanLimit: 0.5,
   confidence: 1,
   taxFreeAllowance: 0,
   wealthTax: 0,

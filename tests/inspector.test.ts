@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/sim/config.ts";
 import { Economy } from "../src/sim/economy.ts";
 
-function small(seed = 3): Economy {
-  return new Economy(defaultConfig({ structural: { seed, households: 300, firms: 20, burnInMonths: 24 } }));
+function small(seed = 3, burnInMonths = 24): Economy {
+  return new Economy(defaultConfig({ structural: { seed, households: 300, firms: 20, burnInMonths } }));
 }
 
 const labourOf = (e: Economy, gen: number) => {
@@ -29,11 +29,11 @@ describe("inspector edits", () => {
     for (let i = 0; i < 24; i++) e.step();
     const indebted = e.firms.find((x) => x.loan > 0);
     if (indebted) {
-      const book = e.bank.loanBook;
+      const book = e.banking.loanBook;
       const loan = indebted.loan;
       e.forgiveLoan(indebted.generation);
       expect(indebted.loan).toBe(0);
-      expect(e.bank.loanBook).toBeCloseTo(book - loan);
+      expect(e.banking.loanBook).toBeCloseTo(book - loan);
     }
     for (let i = 0; i < 12; i++) e.step();
     expect(Math.abs(e.cashDrift())).toBeLessThan(1e-3);
@@ -99,13 +99,16 @@ describe("inspector edits", () => {
 
   it("an expensive firm loses customers to its rivals", () => {
     const run = (pin: boolean) => {
-      const e = small(7);
-      const gen = e.firms[4].generation;
-      if (pin) e.editFirm(gen, { pinnedMarkup: 1 });
       let sales = 0;
-      for (let i = 0; i < 6; i++) {
-        e.step();
-        sales += e.firmByGeneration(gen)?.sales ?? 0;
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        // Full burn-in: early on, household borrowing is still building up and even dear goods sell out.
+        const e = small(seed, 60);
+        const gen = e.firms[4].generation;
+        if (pin) e.editFirm(gen, { pinnedMarkup: 1 });
+        for (let i = 0; i < 6; i++) {
+          e.step();
+          sales += e.firmByGeneration(gen)?.sales ?? 0;
+        }
       }
       return sales;
     };

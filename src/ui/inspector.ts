@@ -42,6 +42,7 @@ const HH_HELP = {
   skill: "How productive this person is at work. Pay is the firm's wage offer times skill, so doubling skill doubles their wage, and their employer produces more.",
   spending: "How much of their income and savings this household spends, compared with a normal household. 0% means they save everything; 200% means they spend twice the usual amount.",
   work: "Untick to have this person stop working (think retiring or going back to study). They leave their job, don't look for another, and live on benefits and savings.",
+  forgive: "Their bank writes off everything this household owes and takes the loss.",
   cash: "Give this household money from the government, or take some away as a one-off tax.",
 };
 
@@ -336,6 +337,7 @@ export class Inspector {
       ["Profit", num(f.profit)],
       ["Unsold stock", `${num(f.inventory)} units`],
       ["Cash", num(f.cash)],
+      ["Bank", e.banking.banks[f.bank].name],
       ["Bank debt", num(f.loan)],
       ["Investment", num(f.investment)],
     ];
@@ -388,6 +390,7 @@ export class Inspector {
         <span class="toggle"><label><input type="checkbox" data-work /> Wants to work</label>${tipIcon(HH_HELP.work, "Wants to work")}</span>
         <div class="insp-row"><button type="button" data-quit>Quit their job</button></div>
         ${this.moneyBlock(HH_HELP.cash)}
+        <div class="insp-row"><button type="button" data-forgive>Forgive their bank debt</button>${tipIcon(HH_HELP.forgive, "Forgive debt")}</div>
       </section>`;
     this.built = "household";
     this.wire();
@@ -418,6 +421,10 @@ export class Inspector {
       econ().quitJob(id);
       this.hooks.changed();
     });
+    this.panel.querySelector("[data-forgive]")!.addEventListener("click", () => {
+      econ().forgiveHouseholdLoan(id);
+      this.hooks.changed();
+    });
     const e = econ();
     this.wireMoney({ kind: "household", id }, e.history[e.history.length - 1].avgWage || 1000);
   }
@@ -435,8 +442,15 @@ export class Inspector {
         : `Out of work for <b>${h.monthsUnemployed}</b> month${h.monthsUnemployed === 1 ? "" : "s"}, living on benefits and savings.`;
     const months = h.consumption > 0 ? h.cash / h.consumption : Infinity;
     const cushion = Number.isFinite(months) ? ` Their savings would cover about ${months < 1 ? "less than a month" : `${Math.round(months)} month${Math.round(months) === 1 ? "" : "s"}`} of spending.` : "";
+    const bank = e.banking.banks[h.bank];
+    const debt =
+      h.creditBan > 0
+        ? ` They stopped paying a loan, so banks won't lend to them for another ${h.creditBan} month${h.creditBan === 1 ? "" : "s"}.`
+        : h.loan > 0
+          ? ` They owe ${bank.name} <b>${num(h.loan)}</b> at ${pct(e.banking.householdRate(bank))} a year${h.missedPayments > 0 ? `, and have missed ${h.missedPayments} payment${h.missedPayments === 1 ? "" : "s"}` : ""}.`
+          : "";
     const shop = h.lastSupplier !== null && e.firms[h.lastSupplier] ? ` Usually shops at ${firmLink(e.firms[h.lastSupplier])}.` : "";
-    this.panel.querySelector("[data-summary]")!.innerHTML = `${status}${cushion}${shop}`;
+    this.panel.querySelector("[data-summary]")!.innerHTML = `${status}${cushion}${debt}${shop}`;
     const rows: Array<[string, string]> = [
       ["Status", employer ? "Employed" : h.seeksWork ? "Unemployed" : "Not working"],
       ["Skill", h.skill.toFixed(2)],
@@ -444,6 +458,9 @@ export class Inspector {
       ["Take-home income", num(h.income)],
       ["Spending", num(h.consumption)],
       ["Savings", num(h.cash)],
+      ["Bank", bank.name],
+      ["Bank debt", num(h.loan)],
+      ["Can still borrow", num(e.banking.householdRoom(h))],
       ["Savings in goods", `${num(h.cash / price)} units`],
       ["Owns", `${pct(h.ownership, 2)} of firms`],
       ["Spends", `${pct(h.spendingFactor, 0)} of normal`],
@@ -459,6 +476,7 @@ export class Inspector {
     this.setOutput("spending", pct(h.spendingFactor, 0));
     this.setValue(this.panel.querySelector<HTMLInputElement>("[data-work]")!, h.seeksWork);
     this.panel.querySelector<HTMLButtonElement>("[data-quit]")!.disabled = employer === null;
+    this.panel.querySelector<HTMLButtonElement>("[data-forgive]")!.disabled = h.loan <= 0;
   }
 
   private drawCharts(): void {
