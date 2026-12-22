@@ -259,7 +259,7 @@ export function tellStory(e: Economy): Story {
 
   // ---- poverty
   const poorer = after.poverty - before.poverty;
-  if (Math.abs(poorer) > 0.02) {
+  if (e.systems.lifeStages && Math.abs(poorer) > 0.02) {
     const groups: Array<[string, number]> = [
       ["pensioners", after.pensionerPoverty - before.pensionerPoverty],
       ["children", after.childPoverty - before.childPoverty],

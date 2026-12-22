@@ -54,12 +54,13 @@ export const scenarios: Scenario[] = [
     title: "Government stimulus",
     summary: "The government spends more and cuts taxes.",
     intro: () =>
-      "The government raises its spending from 22% to 30% of the economy and cuts income tax from 35% to 30%, paying for it by borrowing.",
+      "The government raises its spending from 22% to 30% of the economy and cuts income tax by 5 points, paying for it by borrowing.",
     watch:
       "Extra spending creates sales and jobs, so watch unemployment fall. The cost shows up as rising government debt and, if the economy overheats, inflation.",
     apply(e) {
-      e.setPolicy({ govSpendingShare: 0.3, incomeTax: 0.3 });
-      e.log("Scenario started: Government stimulus. Spending up to 30% of output, income tax down to 29%.");
+      const incomeTax = Math.max(0, e.policy.incomeTax - 0.05);
+      e.setPolicy({ govSpendingShare: 0.3, incomeTax });
+      e.log(`Scenario started: Government stimulus. Spending up to 30% of output, income tax down to ${Math.round(incomeTax * 100)}%.`);
     },
   },
   {
@@ -92,12 +93,13 @@ export const scenarios: Scenario[] = [
     title: "Austerity",
     summary: "The government cuts spending to reduce debt.",
     intro: () =>
-      "The government cuts its spending from 22% to 15% of the economy and raises income tax to 39% to pay down its debt.",
+      "The government cuts its spending from 22% to 15% of the economy and raises income tax by 5 points to pay down its debt.",
     watch:
       "Less public spending means fewer sales for firms, so watch for job losses. Then check whether government debt actually falls as a share of GDP.",
     apply(e) {
-      e.setPolicy({ govSpendingShare: 0.15, incomeTax: 0.39 });
-      e.log("Scenario started: Austerity. Spending cut to 15% of output, income tax up to 39%.");
+      const incomeTax = e.policy.incomeTax + 0.05;
+      e.setPolicy({ govSpendingShare: 0.15, incomeTax });
+      e.log(`Scenario started: Austerity. Spending cut to 15% of output, income tax up to ${Math.round(incomeTax * 100)}%.`);
     },
   },
   {

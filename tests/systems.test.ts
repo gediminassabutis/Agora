@@ -3,6 +3,7 @@ import { defaultConfig, modelModes } from "../src/sim/config.ts";
 import { Economy } from "../src/sim/economy.ts";
 import { tellStory } from "../src/sim/story.ts";
 import { allSystems, systemDefs, type Systems } from "../src/sim/systems.ts";
+import { isRetired } from "../src/sim/people.ts";
 import { World, type WorldConfig } from "../src/sim/world.ts";
 
 const structural = modelModes.realistic;
@@ -136,5 +137,34 @@ describe("household loans off", () => {
     e.setSystems({ householdLoans: false });
     run(e, 24);
     expect(e.banking.householdLoans).toBeLessThan(owed * 0.7);
+  });
+});
+
+describe("life stages off", () => {
+  it("leaves nobody retired, ill, renting or on family benefits, and takes their cost off income tax", () => {
+    const e = run(alone(8), 6);
+    const tax = e.policy.incomeTax;
+    const ages = e.households.map((h) => h.age);
+    e.setSystems({ lifeStages: false });
+    expect(e.policy.incomeTax).toBeCloseTo(tax - 0.14, 9);
+    run(e, 24);
+    const s = e.history[e.history.length - 1];
+    expect([s.retiredShare, s.sickShare, s.pensions, s.childBenefits, s.housingBenefits, s.sicknessBenefits]).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(e.households.every((h) => h.rent === 0)).toBe(true);
+    expect(e.households.map((h) => h.age)).toEqual(ages);
+    e.setSystems({ lifeStages: true });
+    expect(e.policy.incomeTax).toBeCloseTo(tax, 9);
+    expect(e.households.some((h) => isRetired(h, e.structural))).toBe(true);
+    for (const h of e.households) if (isRetired(h, e.structural)) expect(h.employer).toBeNull();
+    expect(run(e, 1).history[e.history.length - 1].pensions).toBeGreaterThan(0);
+  });
+
+  it("makes parties aim for the lower tax too, and keeps it after a reset", () => {
+    const w = run(world(2, { systems: { lifeStages: false } }), 12);
+    const borealis = w.countries[1].economy;
+    expect(borealis.policy.incomeTax).toBeLessThan(0.3);
+    expect(w.home.policy.incomeTax).toBeCloseTo(0.21, 9);
+    const again = world(2, { systems: w.systems, policies: w.countries.map((c) => ({ ...c.economy.policy })) });
+    expect(again.home.policy.incomeTax).toBeCloseTo(0.21, 9);
   });
 });

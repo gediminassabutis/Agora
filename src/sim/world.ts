@@ -1,9 +1,9 @@
 import type { Firm } from "./agents.ts";
 import { defaultConfig, type PolicyConfig, type StructuralConfig } from "./config.ts";
 import { Economy, type ShockKind } from "./economy.ts";
-import { parties, type PartyId } from "./politics.ts";
+import { type PartyId, platformWith } from "./politics.ts";
 import { Rng } from "./rng.ts";
-import type { Systems } from "./systems.ts";
+import { allSystems, type Systems } from "./systems.ts";
 
 /**
  * Several countries, each a complete `Economy` with its own people, firms,
@@ -174,9 +174,10 @@ export class World {
     this.retaliation = config.retaliation ?? true;
     this.rng = new Rng((config.seed ^ 0x7ade_0001) >>> 0);
     const base = defaultConfig({ structural: config.structural }).structural;
+    const systems = { ...allSystems(true), ...config.systems };
 
     this.countries = countryDefs.map((def, i) => {
-      const platform = def.party ? parties[def.party].platform : null;
+      const platform = def.party ? platformWith(def.party, systems) : null;
       const { minimumWagePct: _, ...levers } = platform ?? { minimumWagePct: 0 };
       const policy: Partial<PolicyConfig> = config.policies
         ? { ...config.policies[i], minimumWage: 0 }
@@ -196,7 +197,7 @@ export class World {
             productivityGrowth: base.productivityGrowth * def.progress,
           },
           policy,
-          systems: config.systems,
+          systems,
         }),
       );
       return { def, economy };

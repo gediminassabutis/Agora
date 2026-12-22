@@ -22,6 +22,9 @@ const FIRST_CHILD_AGE = 22;
 const LAST_CHILD_AGE = 42;
 export const MAX_CHILDREN = 4;
 
+/** Structural numbers that take life stages out of the model: nobody retires or falls ill, and homes and children cost nothing. */
+export const WITHOUT_LIFE_STAGES = { pensionAge: Infinity, illnessRate: 0, childSpending: 0, rentLevel: 0 } satisfies Partial<StructuralConfig>;
+
 /** What a household needs compared with one adult living alone. */
 export function needs(h: Household): number {
   return 1 + 0.3 * h.children.length;
