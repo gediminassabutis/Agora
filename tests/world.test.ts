@@ -22,13 +22,24 @@ function avg(w: World, c: number, key: keyof MacroSnapshot, months: number): num
 
 /** Average over seeds of `key` in the two years after `act`, which happens after one normal year. */
 function after(act: (w: World) => void, c: number, key: keyof MacroSnapshot): number {
-  const seeds = [1, 2, 3];
-  return seeds.reduce((a, seed) => {
-    const w = run(make(seed), 12);
-    act(w);
-    return a + avg(run(w, 24), c, key, 24) / seeds.length;
-  }, 0);
+  const worlds = worldsAfter(act);
+  return worlds.reduce((a, w) => a + avg(w, c, key, 24) / worlds.length, 0);
 }
+
+/** One world per seed, two years after `act`. Kept, because simulating them is slow and tests only read them. */
+function worldsAfter(act: (w: World) => void): World[] {
+  let worlds = simulated.get(act);
+  if (!worlds) {
+    worlds = [1, 2, 3].map((seed) => {
+      const w = run(make(seed), 12);
+      act(w);
+      return run(w, 24);
+    });
+    simulated.set(act, worlds);
+  }
+  return worlds;
+}
+const simulated = new Map<(w: World) => void, World[]>();
 
 const nothing = () => {};
 

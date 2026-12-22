@@ -127,10 +127,18 @@ export function noBenefits(): Record<BenefitKind, number> {
   return { unemployment: 0, basicIncome: 0, pension: 0, child: 0, housing: 0, sickness: 0 };
 }
 
+export type TaxKind = "income" | "corporate" | "wealth" | "tariff" | "fine";
+
+export function noTaxes(): Record<TaxKind, number> {
+  return { income: 0, corporate: 0, wealth: 0, tariff: 0, fine: 0 };
+}
+
 export interface Government {
   /** Negative cash = government debt. */
   cash: number;
+  /** Taxes, tariffs and fines collected this month, all kinds together. */
   taxes: number;
+  taxesByKind: Record<TaxKind, number>;
   /** Benefits paid this month, all kinds together. */
   benefits: number;
   benefitsByKind: Record<BenefitKind, number>;
@@ -138,6 +146,9 @@ export interface Government {
   interest: number;
   /** Cost of protecting savers when banks failed. */
   bailouts: number;
+  /** One-off gifts and levies since the last month closed: helicopter money and the zoom-in panel's grants. */
+  gifts: number;
+  levies: number;
 }
 
 export interface CentralBank {

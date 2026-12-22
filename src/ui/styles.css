@@ -438,3 +438,17 @@ table.left-2 th:nth-child(-n+3), table.left-2 td:nth-child(-n+3) { text-align: l
 .system input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .systems-all { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .systems-all button { font-size: 13px; padding: 6px 8px; }
+
+/* ---------------------------------------------------------- government finances */
+
+.finances { gap: 16px; }
+.fin-summary { display: flex; flex-direction: column; gap: 10px; }
+.fin-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.fin-tiles > div { display: flex; flex-direction: column; }
+.fin-tables, .fin-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px 28px; align-items: start; }
+.fin-charts figure { margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; height: 100%; }
+.finances th:nth-child(3), .finances td:nth-child(3) { text-align: right; }
+.finances tfoot td { font-weight: 600; border-bottom: none; }
+.finances .fin-bar { width: 32%; min-width: 70px; }
+@media (max-width: 480px) { .finances th { white-space: normal; } .finances th:nth-child(4), .finances .fin-bar { display: none; } }
+.fin-bar span { display: block; height: 8px; min-width: 1px; border-radius: 0 4px 4px 0; background: var(--c); }

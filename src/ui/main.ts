@@ -12,6 +12,7 @@ import { tellStory } from "../sim/story.ts";
 import { type Union, World } from "../sim/world.ts";
 import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
 import { addCountryHelp, chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp, unionHelp } from "./help.ts";
+import { FinancesView } from "./financesView.ts";
 import { Inspector } from "./inspector.ts";
 import { escapeAttr, installTips, tipIcon } from "./tips.ts";
 import { startTour, tourSeen, type TourStep } from "./tour.ts";
@@ -487,7 +488,7 @@ function renderKpis(): void {
     { label: "Inflation", value: pct(s.inflation), note: `target ${pct(economy.policy.inflationTarget)}` },
     { label: "Unemployment", value: pct(s.unemployment), note: `${economy.households.filter((x) => x.employer === null && !isRetired(x, economy.structural)).length} people` },
     { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.sharedRate !== null ? `shared by the ${world.unionOf(selectedCountry)?.name}` : economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
-    { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: `deficit ${pct(avg("deficitToGdp", n - 12, n))} of GDP` },
+    { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: governmentNote(s, avg("deficitToGdp", n - 12, n)) },
     { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP", system: "countries" },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
     { label: "Poverty", value: pct(avg("poverty", n - 3, n)), note: `children ${pct(avg("childPoverty", n - 3, n), 0)}, pensioners ${pct(avg("pensionerPoverty", n - 3, n), 0)}`, system: "lifeStages" },
@@ -497,6 +498,12 @@ function renderKpis(): void {
   $("kpis").innerHTML = tiles
     .map((t) => `<div class="kpi"${t.system ? ` data-system="${t.system}"` : ""}><span class="kpi-label">${t.label}${kpiHelp[t.label] ? tipIcon(kpiHelp[t.label], t.label) : ""}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
     .join("");
+}
+
+/** What the government owes or holds in money, and whether that is getting better or worse. */
+function governmentNote(s: MacroSnapshot, deficit: number): string {
+  const b = s.governmentBalance;
+  return `${b < 0 ? "owes" : "holds"} ${num(Math.abs(b))} · ${deficit < 0 ? "surplus" : "deficit"} ${pct(Math.abs(deficit))} of GDP`;
 }
 
 function approvalNote(): string {
@@ -758,6 +765,16 @@ function scenarioBanner(): string {
       </div>`
     : "";
 }
+
+const finances = new FinancesView($("finances"), {
+  economy: () => economy,
+  history: visibleHistory,
+  num,
+  pct,
+  shortMonth,
+  smooth,
+  setHtml,
+});
 
 // ------------------------------------------------------------ countries
 
@@ -1122,6 +1139,7 @@ function render(): void {
   renderStory();
   renderKpis();
   renderMacro();
+  finances.render();
   renderMicro();
   renderBanks();
   renderEvents();
