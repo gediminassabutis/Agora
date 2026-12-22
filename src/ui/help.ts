@@ -136,6 +136,10 @@ export const chartHelp: Record<string, string> = {
     "Who buys what gets made: households (consumption), firms buying equipment (investment) and the government. A fall in any of them means fewer sales.",
   "Real wage": "What an average month's pay can actually buy, after accounting for prices.",
   "Government debt": "What the government owes, compared with a year's output. It grows when spending is higher than tax income.",
+  "Income and spending":
+    "Everything the government takes in (blue) and pays out (orange) each month. When orange is above blue, it borrows the difference.",
+  "Government balance":
+    "The government's account, in money. Below zero it owes that much. It can shrink compared with the economy even while it grows in money, because prices and output rise too: the Government debt chart shows that side.",
   Inequality: "How unevenly wealth and income are shared. Higher numbers mean a bigger gap between rich and poor.",
   "Trade with other countries":
     "Goods sold to other countries (exports) and bought from them (imports). They depend on prices, the exchange rate, tariffs, and how well the other countries are doing.",

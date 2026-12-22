@@ -5,6 +5,8 @@ import {
   type Government,
   type Household,
   noBenefits,
+  noTaxes,
+  type TaxKind,
 } from "./agents.ts";
 import { Banking } from "./banking.ts";
 import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
@@ -39,7 +41,7 @@ export interface MacroSnapshot {
   investment: number;
   /** Government debt / annualised nominal GDP. */
   debtToGdp: number;
-  /** Monthly deficit / monthly nominal GDP. */
+  /** Monthly deficit / monthly nominal GDP. Counts one-off gifts and levies. */
   deficitToGdp: number;
   wealthGini: number;
   incomeGini: number;
@@ -109,6 +111,18 @@ export interface MacroSnapshot {
   taxGap: number;
   /** Fines collected this month. */
   fines: number;
+  /** The government's account at the end of the month. Negative = debt. */
+  governmentBalance: number;
+  /** The rest of the government's income this month (see also `tariffs` and `fines`). */
+  incomeTaxes: number;
+  corporateTaxes: number;
+  wealthTaxes: number;
+  levies: number;
+  /** The rest of its spending this month (see also `govPurchases` and the benefits). */
+  debtInterest: number;
+  bankRescues: number;
+  unionPayments: number;
+  gifts: number;
 }
 
 /**
@@ -221,7 +235,7 @@ export class Economy {
     this.lifeRng = new Rng((this.structural.seed ^ 0x11fe_c1c1) >>> 0);
     this.expectedInflation = this.policy.inflationTarget / 12;
     this.trendProductivity = this.structural.initialProductivity;
-    this.government = { cash: 0, taxes: 0, benefits: 0, benefitsByKind: noBenefits(), purchases: 0, interest: 0, bailouts: 0 };
+    this.government = { cash: 0, taxes: 0, taxesByKind: noTaxes(), benefits: 0, benefitsByKind: noBenefits(), purchases: 0, interest: 0, bailouts: 0, gifts: 0, levies: 0 };
     this.centralBank = { rate: this.policy.neutralRate + this.policy.inflationTarget };
 
     this.banking = new Banking(this, 0.1 * this.structural.firms * this.structural.initialFirmCash * 2);
@@ -369,6 +383,12 @@ export class Economy {
     return paid;
   };
 
+  /** Note down tax the government has just been paid. */
+  collect(kind: TaxKind, paid: number): void {
+    this.government.taxes += paid;
+    this.government.taxesByKind[kind] += paid;
+  }
+
   totalCash(): number {
     let t = this.banking.cash + this.government.cash + this.external.cash;
     for (const h of this.households) t += h.cash;
@@ -425,6 +445,7 @@ export class Economy {
     const gov = this.government;
     this.trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
     gov.taxes = gov.benefits = gov.purchases = gov.interest = gov.bailouts = 0;
+    gov.taxesByKind = noTaxes();
     gov.benefitsByKind = noBenefits();
     for (const h of this.households) {
       h.income = 0;
@@ -467,7 +488,7 @@ export class Economy {
         wagesPaid += paid;
         h.wage = paid;
         h.income += paid;
-        gov.taxes += tax;
+        this.collect("income", tax);
         h.income -= tax;
       }
       // Workers the firm couldn't pay walk out.
@@ -618,6 +639,8 @@ export class Economy {
     const { wages, households, government, investment } = this.flows;
     const snap = this.snapshot(this.month, wages, households, government, investment, prev.priceLevel);
     this.history.push(snap);
+    // Gifts and levies made between now and next month count towards next month.
+    this.government.gifts = this.government.levies = 0;
     // Voters react to the month, elections are held, and a governing party adjusts policy for next month.
     this.politics.update(this, snap);
     snap.approval = this.politics.approval;
@@ -760,7 +783,7 @@ export class Economy {
   payForImports(buyer: { cash: number }, cost: number, tariff: number, units: number): void {
     this.pay(buyer, this.external, cost);
     const t = this.pay(buyer, this.government, tariff);
-    this.government.taxes += t;
+    this.collect("tariff", t);
     this.trade.tariffs += t;
     this.trade.imports += cost;
     this.trade.importUnits += units;
@@ -934,7 +957,7 @@ export class Economy {
     const loanRate = this.banking.firmRate(this.banking.banks[f.bank]) / 12;
 
     f.profit = f.revenue - f.wageBill - f.investment - f.loan * loanRate;
-    if (f.profit > 0) gov.taxes += this.pay(f, gov, this.shadow.profitTax(f));
+    if (f.profit > 0) this.collect("corporate", this.pay(f, gov, this.shadow.profitTax(f)));
 
     // Repay a slice of the loan if cash allows.
     if (f.loan > 0) {
@@ -980,7 +1003,7 @@ export class Economy {
     const rate = this.policy.wealthTax / 12;
     const gov = this.government;
     for (const h of this.households) {
-      if (h.cash > threshold) gov.taxes += this.pay(h, gov, (h.cash - threshold) * rate);
+      if (h.cash > threshold) this.collect("wealth", this.pay(h, gov, (h.cash - threshold) * rate));
     }
   }
 
@@ -992,7 +1015,7 @@ export class Economy {
     for (const h of this.households) {
       const d = this.pay(pool, h, total * h.ownership);
       const tax = this.pay(h, gov, d * taxRate);
-      gov.taxes += tax;
+      this.collect("income", tax);
       h.income += d - tax;
     }
     // Rounding dust goes to the government.
@@ -1130,10 +1153,12 @@ export class Economy {
     const name = target.kind === "household" ? `Household #${target.id}` : `Firm #${target.generation}`;
     if (amount > 0) {
       const paid = this.pay(this.government, agent, amount, true);
+      this.government.gifts += paid;
       this.log(`${name} receives a grant of ${paid.toFixed(0)}.`);
       return paid;
     }
     const taken = this.pay(agent, this.government, -amount);
+    this.government.levies += taken;
     this.log(`${name} pays a one-off levy of ${taken.toFixed(0)}.`);
     return -taken;
   }
@@ -1180,7 +1205,7 @@ export class Economy {
         break;
       case "helicopterMoney": {
         const amount = 0.5 * (this.history[this.history.length - 1].avgWage || this.structural.initialWage);
-        for (const h of this.households) this.pay(this.government, h, amount, true);
+        for (const h of this.households) this.government.gifts += this.pay(this.government, h, amount, true);
         this.log(`Helicopter money: every household receives ${amount.toFixed(0)}.`);
         break;
       }
@@ -1308,7 +1333,7 @@ export class Economy {
 
     const nominalGdp = hhSpent + govSpent + invSpent + t.exports - t.imports;
     const gov = this.government;
-    const deficit = gov.benefits + gov.purchases + gov.interest + gov.bailouts + Math.max(0, -t.transfers) - gov.taxes;
+    const deficit = gov.benefits + gov.purchases + gov.interest + gov.bailouts + Math.max(0, -t.transfers) + gov.gifts - gov.taxes - gov.levies;
     const potential = this.potentialOutput();
 
     return {
@@ -1367,6 +1392,15 @@ export class Economy {
       smuggledUnits: hidden.smuggledUnits,
       taxGap: nominalGdp > 0 ? (hidden.taxLost + hidden.tariffsLost) / nominalGdp : 0,
       fines: hidden.fines,
+      governmentBalance: gov.cash,
+      incomeTaxes: gov.taxesByKind.income,
+      corporateTaxes: gov.taxesByKind.corporate,
+      wealthTaxes: gov.taxesByKind.wealth,
+      levies: gov.levies,
+      debtInterest: gov.interest,
+      bankRescues: gov.bailouts,
+      unionPayments: Math.max(0, -t.transfers),
+      gifts: gov.gifts,
     };
   }
 

@@ -176,7 +176,7 @@ export class ShadowEconomy {
 
   private fine(who: { cash: number }, amount: number): number {
     const paid = this.economy.pay(who, this.economy.government, amount);
-    this.economy.government.taxes += paid;
+    this.economy.collect("fine", paid);
     this.month.fines += paid;
     return paid;
   }
