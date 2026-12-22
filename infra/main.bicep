@@ -1,4 +1,5 @@
-// Everything Agora needs on Azure: a resource group with one Static Web App.
+// Everything Agora needs on Azure: a resource group with one Static Web App,
+// and its own domain name.
 // infra/deploy.ps1 deploys this and connects it to GitHub.
 targetScope = 'subscription'
 
@@ -25,6 +26,15 @@ param location string = 'westeurope'
 ])
 param sku string = 'Free'
 
+@description('Azure DNS zone that holds the custom domain.')
+param dnsZoneName string = 'sabutis.uk'
+
+@description('Name inside the zone: "agora" gives agora.sabutis.uk.')
+param subdomain string = 'agora'
+
+@description('Resource group of the existing DNS zone. Leave empty to leave the domain alone.')
+param dnsZoneResourceGroup string = ''
+
 resource group 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: resourceGroupName
   location: location
@@ -37,6 +47,9 @@ module site 'static-site.bicep' = {
     name: staticWebAppName
     location: location
     sku: sku
+    dnsZoneName: dnsZoneName
+    subdomain: subdomain
+    dnsZoneResourceGroup: dnsZoneResourceGroup
   }
 }
 

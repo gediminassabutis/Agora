@@ -3,7 +3,8 @@
 Creates Agora's Azure resources and lets GitHub deploy to them.
 
 .DESCRIPTION
-1. Creates the resource group and Static Web App described in main.bicep.
+1. Creates the resource group and Static Web App described in main.bicep, and
+   points the custom domain at it if the domain's DNS zone is in the subscription.
 2. Saves the site's deployment token as the GitHub secret the workflow reads.
 3. Re-runs the latest workflow run on main, which publishes the app.
 
@@ -16,6 +17,9 @@ GitHub CLI (signed in with "gh auth login").
 
 .EXAMPLE
 ./infra/deploy.ps1 -Location eastus2 -SkipGitHub
+
+.EXAMPLE
+./infra/deploy.ps1 -SkipDomain
 #>
 [CmdletBinding()]
 param(
@@ -27,7 +31,13 @@ param(
     [string]$Sku = 'Free',
     # Azure subscription name or id. Defaults to the one "az account show" prints.
     [string]$Subscription,
+    # Custom domain, one name below an Azure DNS zone. Its CNAME record is
+    # created, or repointed if it exists.
+    [ValidatePattern('^[^.]+\.[^.]+\.')]
+    [string]$Domain = 'agora.sabutis.uk',
     [string]$Repo = 'gediminassabutis/agora',
+    # Leave the domain and its DNS record alone.
+    [switch]$SkipDomain,
     # Only create the Azure resources.
     [switch]$SkipGitHub
 )
@@ -59,19 +69,39 @@ Assert-Success 'No Azure subscription available. Run "az login" first.'
 $account = ($accountJson | Out-String) | ConvertFrom-Json
 Write-Host "Azure subscription: $($account.name)"
 
+$subdomain, $dnsZone = $Domain -split '\.', 2
+$dnsZoneGroup = ''
+if (-not $SkipDomain) {
+    $zonesJson = az network dns zone list --subscription $account.id --output json
+    Assert-Success 'Could not list the DNS zones in this subscription.'
+    $zone = (($zonesJson | Out-String) | ConvertFrom-Json) | Where-Object { $_.name -eq $dnsZone } | Select-Object -First 1
+    if ($zone) {
+        $dnsZoneGroup = $zone.resourceGroup
+    }
+    else {
+        Write-Warning "No DNS zone '$dnsZone' in this subscription, so $Domain is left as it is."
+    }
+}
+
 Write-Host "Creating resource group '$ResourceGroup' and Static Web App '$Name' in $Location..."
 az provider register --namespace Microsoft.Web --subscription $account.id --wait
 Assert-Success 'Could not enable Microsoft.Web on this subscription.'
 
+$parameters = @(
+    "resourceGroupName=$ResourceGroup", "staticWebAppName=$Name", "location=$Location", "sku=$Sku"
+)
+if ($dnsZoneGroup) {
+    $parameters += @("dnsZoneResourceGroup=$dnsZoneGroup", "dnsZoneName=$dnsZone", "subdomain=$subdomain")
+}
 $outputsJson = az deployment sub create `
     --name agora `
     --subscription $account.id `
     --location $Location `
     --template-file (Join-Path $PSScriptRoot 'main.bicep') `
-    --parameters "resourceGroupName=$ResourceGroup" "staticWebAppName=$Name" "location=$Location" "sku=$Sku" `
+    --parameters $parameters `
     --query properties.outputs `
     --output json
-Assert-Success 'The Azure deployment failed. See the error above.'
+Assert-Success 'The Azure deployment failed. See the error above. If it is about the custom domain, DNS may still be updating: wait an hour and run this again.'
 $url = (($outputsJson | Out-String) | ConvertFrom-Json).url.value
 
 if ($SkipGitHub) {

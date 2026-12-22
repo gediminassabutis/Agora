@@ -107,7 +107,7 @@ Code layout:
 
 The app is a static site, so **Azure Static Web Apps (Free plan)** is all you need.
 
-`infra/main.bicep` describes the Azure side: a resource group called `Agora` with one Static Web App in it. `infra/deploy.ps1` creates both, saves the site's deployment token as the GitHub secret `AZURE_STATIC_WEB_APPS_API_TOKEN`, and re-runs the latest workflow run on `main` to publish the app.
+`infra/main.bicep` describes the Azure side: a resource group called `Agora` with one Static Web App in it, reachable at `agora.sabutis.uk`. `infra/deploy.ps1` creates them, saves the site's deployment token as the GitHub secret `AZURE_STATIC_WEB_APPS_API_TOKEN`, and re-runs the latest workflow run on `main` to publish the app.
 
 1. Install the [Azure CLI](https://aka.ms/installazurecli) and the [GitHub CLI](https://cli.github.com).
 2. Sign in to both, then run the script from the repository folder:
@@ -120,9 +120,11 @@ The app is a static site, so **Azure Static Web Apps (Free plan)** is all you ne
 
    On macOS or Linux, install PowerShell and use `pwsh infra/deploy.ps1`. The region defaults to West Europe; change it with `-Location`. Use `-Subscription` if you have several, and `-SkipGitHub` to create only the Azure resources. It is safe to run again.
 
+   The domain is set up when its DNS zone (`sabutis.uk`) is in the same Azure subscription; otherwise the script says so and leaves it alone. Use `-Domain` for another address, or `-SkipDomain` for none.
+
 From then on every push to `main` deploys: `.github/workflows/ci.yml` type-checks, tests, builds and uploads. Pull requests get their own preview URL, removed when the PR closes.
 
-To remove everything from Azure, run `az group delete --name Agora`.
+To remove the app from Azure, run `az group delete --name Agora`, then delete the `agora` CNAME record from the `sabutis.uk` DNS zone. A record left pointing at a deleted site can be hijacked.
 
 Until the secret exists the deploy step is skipped and CI only runs the tests and build. `public/staticwebapp.config.json` sets SPA fallback, caching for hashed assets and a few security headers.
 
