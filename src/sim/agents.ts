@@ -53,6 +53,8 @@ export interface Household extends Borrower {
   rent: number;
   /** Benefits of every kind received this month. */
   benefits: number;
+  /** Paid off the books in its current job, with no tax deducted. */
+  undeclared: boolean;
 }
 
 export interface Firm extends Borrower {
@@ -90,6 +92,10 @@ export interface Firm extends Borrower {
   pinnedMarkup: number | null;
   /** When set, the firm offers this wage per efficiency unit instead of adjusting it. */
   pinnedWage: number | null;
+  /** Efficiency units of labour at work this month without being declared. */
+  undeclaredLabour: number;
+  /** Tax dodged this month on undeclared pay and the profit made from it. */
+  taxDodged: number;
 }
 
 export interface Bank {

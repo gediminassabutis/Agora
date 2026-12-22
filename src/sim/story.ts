@@ -271,6 +271,9 @@ export function tellStory(e: Economy): Story {
     );
   }
 
+  // ---- the shadow economy
+  if (e.systems.shadow) sentences.push(...shadowSentences(before, after, e));
+
   // ---- trade and the currency
   if (e.systems.countries) sentences.push(...tradeSentences(before, after, e));
 
@@ -368,6 +371,27 @@ function inMonths(m: number): string {
   const y = Math.floor(m / 12);
   const r = m % 12;
   return `${y} year${y === 1 ? "" : "s"}${r ? ` and ${r} month${r === 1 ? "" : "s"}` : ""}`;
+}
+
+/** Undeclared work and smuggling: what changed, why, and what it costs the government. */
+function shadowSentences(a: Record<string, number>, b: Record<string, number>, e: Economy): string[] {
+  const out: string[] = [];
+  const cost = `The government misses out on tax worth ${pct(b.taxGap)} of GDP.`;
+  const diff = b.undeclaredShare - a.undeclaredShare;
+  const { enforcement, incomeTax } = e.policy;
+  if (diff > 0.02) {
+    const why =
+      enforcement < 0.35 ? " Few inspectors are checking, so dodging tax feels safe." : incomeTax > 0.4 ? " Taxes are high, so firms and workers save a lot by not declaring pay." : "";
+    out.push(`More people are paid off the books: ${pct(b.undeclaredShare, 0)} of those at work, up from ${pct(a.undeclaredShare, 0)}.${why} ${cost}`);
+  } else if (diff < -0.02) {
+    const why = enforcement > 0.65 ? " Strict inspections make dodging tax risky." : "";
+    out.push(`Fewer people are paid off the books: ${pct(b.undeclaredShare, 0)} of those at work, down from ${pct(a.undeclaredShare, 0)}.${why}`);
+  } else if (b.undeclaredShare > 0.1) {
+    out.push(`${pct(b.undeclaredShare, 0)} of people at work are paid off the books. ${cost}`);
+  }
+  const smuggled = b.importUnits > 0 ? b.smuggledUnits / b.importUnits : 0;
+  if (smuggled > 0.08) out.push(`${pct(smuggled, 0)} of foreign goods are smuggled in, because dodging the tariff makes them cheaper.`);
+  return out;
 }
 
 /** Exports, imports and the exchange rate, for countries that trade. */

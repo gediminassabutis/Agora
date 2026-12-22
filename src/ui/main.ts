@@ -104,6 +104,7 @@ const fiscal: SliderDef[] = [
   { key: "corporateTax", label: "Corporate tax", min: 0, max: 0.5, step: 0.01, format: pct0, help: "Tax on firm profits.", govControlled: true },
   { key: "wealthTax", label: "Wealth tax", min: 0, max: 0.05, step: 0.0025, format: noneOr((v) => `${(v * 100).toFixed(2).replace(/0$/, "")}% a year`), help: "On savings above three months' pay.", govControlled: true },
   { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Real purchases as a share of potential output.", govControlled: true },
+  { key: "enforcement", label: "Tax and customs checks", min: 0, max: 1, step: 0.05, format: noneOr(pct0), help: "How strictly undeclared work and smuggling are policed.", govControlled: true, system: "shadow" },
 ];
 const benefits: SliderDef[] = [
   { key: "pension", label: "State pension", min: 0, max: 0.8, step: 0.05, format: noneOr(ofAvgPay), help: "Paid to everyone aged 67 and over.", govControlled: true },
@@ -362,6 +363,19 @@ const macroDefs: MacroChartDef[] = [
     ],
   },
   {
+    title: "Shadow economy",
+    system: "shadow",
+    subtitle: "Undeclared work, smuggled goods and the tax they cost (3-month average).",
+    format: (v) => pct(v, 0),
+    tipFormat: (v) => pct(v, 1),
+    includeZero: true,
+    series: [
+      { label: "Workers off the books", color: "--series-1", get: (s) => s.undeclaredShare, smooth: 3 },
+      { label: "Imports smuggled in", color: "--series-2", get: (s) => (s.importUnits > 0 ? s.smuggledUnits / s.importUnits : 0), smooth: 3, system: "countries" },
+      { label: "Tax dodged, share of GDP", color: "--series-3", get: (s) => s.taxGap, smooth: 3 },
+    ],
+  },
+  {
     title: "Public mood",
     system: "politics",
     subtitle: "Who would back the government, and the left-right split, in polls each month.",
@@ -462,6 +476,7 @@ function renderKpis(): void {
     { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP", system: "countries" },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
     { label: "Poverty", value: pct(avg("poverty", n - 3, n)), note: `children ${pct(avg("childPoverty", n - 3, n), 0)}, pensioners ${pct(avg("pensionerPoverty", n - 3, n), 0)}` },
+    { label: "Undeclared work", value: pct(avg("undeclaredShare", n - 3, n)), note: `tax dodged ${pct(avg("taxGap", n - 12, n))} of GDP`, system: "shadow" },
     { label: "Approval", value: pct(s.approval, 0), note: approvalNote(), system: "politics" },
   ];
   $("kpis").innerHTML = tiles
@@ -504,7 +519,7 @@ function buildPartyCards(): void {
         ${row("Unemployment benefit", pct0(t.benefitReplacement))}${row("Minimum wage", t.minimumWagePct ? `${pct0(t.minimumWagePct)} of avg pay` : "none")}
         ${row("State pension", ofAvgPay(t.pension))}${row("Child benefit", ofAvgPay(t.childBenefit))}
         ${row("Housing benefit", `${pct0(t.housingBenefit)} of rent`)}${row("Sickness benefit", `${pct0(t.sicknessBenefit)} of usual pay`)}
-        ${row("Tax-free allowance", t.taxFreeAllowance ? `${pct0(t.taxFreeAllowance)} of avg pay` : "none")}${row("Wealth tax", t.wealthTax ? `${(t.wealthTax * 100).toFixed(1)}% a year` : "none")}
+        ${row("Tax and customs checks", pct0(t.enforcement)).replace("<li>", '<li data-system="shadow">')}${row("Tax-free allowance", t.taxFreeAllowance ? `${pct0(t.taxFreeAllowance)} of avg pay` : "none")}${row("Wealth tax", t.wealthTax ? `${(t.wealthTax * 100).toFixed(1)}% a year` : "none")}
         ${row("In a slump", `raises spending by ${pct0(p.stimulus)} of output`)}${row("Cuts back when debt passes", `${pct0(p.debtLimit)} of GDP`)}
       </ul></div>`;
     })

@@ -331,6 +331,7 @@ export class Inspector {
     const rows: Array<[string, string]> = [
       ["Age", `${Math.floor(f.age / 12)}y ${f.age % 12}m`],
       ["Workers", String(f.workers.length)],
+      ...(e.systems.shadow ? [["Off the books", `${f.workers.filter((id) => e.households[id].undeclared).length} of ${f.workers.length}${e.shadow.monthsCareful(f) > 0 ? " (caught recently)" : ""}`] as [string, string]] : []),
       ["Price", f.price.toFixed(2)],
       ["Markup", pct(f.markup, 0)],
       ["Wage offer", num(f.wageOffer)],
@@ -461,7 +462,7 @@ export class Inspector {
       : employer && h.sick
       ? `Off sick from ${firmLink(employer)}, which keeps the job open but doesn't pay them.`
       : employer
-      ? `Works at ${firmLink(employer)}, earning <b>${num(h.wage)}</b> a month before tax.`
+      ? `Works at ${firmLink(employer)}, ${h.undeclared ? `paid <b>${num(h.wage)}</b> a month off the books, so no tax is taken` : `earning <b>${num(h.wage)}</b> a month before tax`}.`
       : !h.seeksWork
         ? `Not working and not looking for work (you switched this off).`
         : `Out of work for <b>${h.monthsUnemployed}</b> month${h.monthsUnemployed === 1 ? "" : "s"}, living on benefits and savings.`;

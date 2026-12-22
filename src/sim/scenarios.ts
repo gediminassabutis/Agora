@@ -54,11 +54,11 @@ export const scenarios: Scenario[] = [
     title: "Government stimulus",
     summary: "The government spends more and cuts taxes.",
     intro: () =>
-      "The government raises its spending from 22% to 30% of the economy and cuts income tax from 34% to 29%, paying for it by borrowing.",
+      "The government raises its spending from 22% to 30% of the economy and cuts income tax from 35% to 30%, paying for it by borrowing.",
     watch:
       "Extra spending creates sales and jobs, so watch unemployment fall. The cost shows up as rising government debt and, if the economy overheats, inflation.",
     apply(e) {
-      e.setPolicy({ govSpendingShare: 0.3, incomeTax: 0.29 });
+      e.setPolicy({ govSpendingShare: 0.3, incomeTax: 0.3 });
       e.log("Scenario started: Government stimulus. Spending up to 30% of output, income tax down to 29%.");
     },
   },
@@ -98,6 +98,20 @@ export const scenarios: Scenario[] = [
     apply(e) {
       e.setPolicy({ govSpendingShare: 0.15, incomeTax: 0.39 });
       e.log("Scenario started: Austerity. Spending cut to 15% of output, income tax up to 39%.");
+    },
+  },
+  {
+    id: "taxDodging",
+    title: "Nobody checks",
+    summary: "Tax and customs inspectors are sent home.",
+    intro: () =>
+      "To save money, the government all but stops checking who pays tax: enforcement drops from 50% to 5%. Tax rates stay exactly the same.",
+    watch:
+      "Watch the Shadow economy chart: over the next couple of years more and more work is paid off the books, so less tax comes in. People have more to spend, but the government has to borrow to fill the gap, and prices and interest rates climb.",
+    needs: ["shadow"],
+    apply(e) {
+      e.setPolicy({ enforcement: 0.05 });
+      e.log("Scenario started: Nobody checks. Tax and customs enforcement cut to 5%.");
     },
   },
   {

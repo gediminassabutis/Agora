@@ -12,7 +12,7 @@
  * 4. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
  *    HTML, or `system: "<id>"` on a slider, chart, tile or scenario.
  */
-export type SystemId = "countries" | "politics" | "banks" | "householdLoans";
+export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "shadow";
 
 export type Systems = Record<SystemId, boolean>;
 
@@ -49,6 +49,12 @@ export const systemDefs: SystemDef[] = [
     name: "Household loans",
     summary: "People borrow as well as firms",
     off: "Only firms can borrow. Households live on their income and savings, and pay off what they already owe.",
+  },
+  {
+    id: "shadow",
+    name: "Shadow economy",
+    summary: "Undeclared work and smuggling",
+    off: "Everyone declares their pay and pays their tariffs, so no tax inspectors are needed.",
   },
 ];
 

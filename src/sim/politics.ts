@@ -37,6 +37,7 @@ export interface Platform {
   housingBenefit: number;
   sicknessBenefit: number;
   importTariff: number;
+  enforcement: number;
 }
 
 export interface Party {
@@ -60,7 +61,7 @@ export const parties: Record<PartyId, Party> = {
     pitch:
       "Higher taxes on profits and the well-off, more public spending, better benefits, a minimum wage and a tax-free allowance for low earners.",
     platform: {
-      incomeTax: 0.38,
+      incomeTax: 0.39,
       corporateTax: 0.24,
       govSpendingShare: 0.25,
       benefitReplacement: 0.58,
@@ -73,6 +74,7 @@ export const parties: Record<PartyId, Party> = {
       housingBenefit: 0.65,
       sicknessBenefit: 0.6,
       importTariff: 0.04,
+      enforcement: 0.6,
     },
     debtLimit: 1.2,
     stimulus: 0.04,
@@ -83,7 +85,7 @@ export const parties: Record<PartyId, Party> = {
     leaning: "right",
     pitch: "Lower taxes on pay and profits, a smaller state, leaner benefits and no minimum wage, so firms keep more and hire.",
     platform: {
-      incomeTax: 0.29,
+      incomeTax: 0.3,
       corporateTax: 0.12,
       govSpendingShare: 0.17,
       benefitReplacement: 0.35,
@@ -96,6 +98,7 @@ export const parties: Record<PartyId, Party> = {
       housingBenefit: 0.35,
       sicknessBenefit: 0.4,
       importTariff: 0.01,
+      enforcement: 0.4,
     },
     debtLimit: 0.7,
     stimulus: 0.02,
@@ -132,7 +135,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  */
 export function policyPosition(p: Platform): number {
   const left = [
-    clamp(((p.incomeTax - 0.34) / 0.1 + (p.corporateTax - 0.2) / 0.1) / 2, -1, 1),
+    clamp(((p.incomeTax - 0.35) / 0.1 + (p.corporateTax - 0.2) / 0.1) / 2, -1, 1),
     clamp((p.govSpendingShare - 0.22) / 0.06, -1, 1),
     clamp(generosity(p), -1, 1),
     clamp(p.minimumWagePct / 0.6, -1, 1),
@@ -164,6 +167,7 @@ export function platformOf(p: PolicyConfig, avgWageOffer: number): Platform {
     housingBenefit: p.housingBenefit,
     sicknessBenefit: p.sicknessBenefit,
     importTariff: p.importTariff,
+    enforcement: p.enforcement,
   };
 }
 
@@ -483,6 +487,7 @@ export class Politics {
       housingBenefit: clamp(move(p.housingBenefit, t.housingBenefit), 0, 1),
       sicknessBenefit: clamp(move(p.sicknessBenefit, t.sicknessBenefit), 0, 1),
       importTariff: clamp(move(p.importTariff, t.importTariff), 0, 1),
+      enforcement: clamp(move(p.enforcement, t.enforcement), 0, 1),
     });
   }
 }

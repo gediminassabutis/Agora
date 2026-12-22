@@ -11,6 +11,7 @@ import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "
 import { ADULT_AGE, inWorkforce, isRetired, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare } from "./people.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
+import { ShadowEconomy } from "./shadow.ts";
 import { gini, mean, median, topShare } from "./stats.ts";
 import { systemDefs, type Systems } from "./systems.ts";
 
@@ -98,6 +99,16 @@ export interface MacroSnapshot {
   retiredShare: number;
   /** Share of people in work who are off sick. */
   sickShare: number;
+  /** Share of everything produced that is made by undeclared workers. Counted in GDP here; real statistics miss much of it. */
+  shadowShare: number;
+  /** Share of people at work who are paid off the books. */
+  undeclaredShare: number;
+  /** Units smuggled in past the tariff (included in `importUnits`). */
+  smuggledUnits: number;
+  /** Tax and tariffs dodged this month / nominal GDP. */
+  taxGap: number;
+  /** Fines collected this month. */
+  fines: number;
 }
 
 /**
@@ -174,6 +185,8 @@ export class Economy {
   sharedRate: number | null = null;
   /** Voters, elections and (optionally) parties that run policy. */
   politics: Politics;
+  /** Undeclared work, smuggling and the inspectors who look for them. */
+  readonly shadow: ShadowEconomy;
 
   history: MacroSnapshot[] = [];
   events: EventLogEntry[] = [];
@@ -210,6 +223,7 @@ export class Economy {
 
     this.banking = new Banking(this, 0.1 * this.structural.firms * this.structural.initialFirmCash * 2);
     this.createAgents();
+    this.shadow = new ShadowEconomy(this, this.structural.seed, this.structural.households);
     this.politics = new Politics(this.structural.seed, this.structural.households, this.policy.government, this.policy.electionEvery);
     this.initialCashTotal = this.totalCash();
     this.history.push(this.snapshot(0, 0, 0, 0, 0, 0));
@@ -266,6 +280,7 @@ export class Economy {
         sick: false,
         rent: 0,
         benefits: 0,
+        undeclared: false,
       });
       const h = this.households[i];
       h.renter = randomRenter(h.skill, s, this.lifeRng);
@@ -324,6 +339,8 @@ export class Economy {
       idleMonths: 0,
       pinnedMarkup: null,
       pinnedWage: null,
+      undeclaredLabour: 0,
+      taxDodged: 0,
     };
   }
 
@@ -365,6 +382,7 @@ export class Economy {
 
   private hire(f: Firm, h: Household): void {
     h.employer = f.id;
+    h.undeclared = false;
     h.monthsUnemployed = 0;
     f.workers.push(h.id);
     f.labour += h.skill;
@@ -376,6 +394,7 @@ export class Economy {
     f.labour -= h.skill;
     if (f.workers.length === 0) f.labour = 0;
     h.employer = null;
+    h.undeclared = false;
   }
 
   // ---------------------------------------------------------------- step
@@ -399,6 +418,7 @@ export class Economy {
     const prev = this.history[this.history.length - 1];
     this.bankruptciesThisMonth = 0;
     this.banking.beginMonth();
+    this.shadow.beginMonth();
     const gov = this.government;
     this.trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
     gov.taxes = gov.benefits = gov.purchases = gov.interest = gov.bailouts = 0;
@@ -431,18 +451,19 @@ export class Economy {
       f.output = Math.max(0, f.labour - absent) * f.productivity;
       f.inventory = f.inventory * 0.98 + f.output;
       f.wageBill = 0;
+      f.undeclaredLabour = 0;
+      f.taxDodged = 0;
       const unpaid: Household[] = [];
       for (const id of f.workers) {
         const h = this.households[id];
         if (h.sick) continue; // off sick: the government steps in, below
         const gross = f.wageOffer * h.skill;
-        const paid = this.pay(f, h, gross);
+        const { paid, tax } = this.shadow.payWorker(f, h, gross, allowance);
         if (paid < gross * 0.5) unpaid.push(h);
         f.wageBill += paid;
         wagesPaid += paid;
         h.wage = paid;
         h.income += paid;
-        const tax = this.pay(h, gov, Math.max(0, paid - allowance) * p.incomeTax);
         gov.taxes += tax;
         h.income -= tax;
       }
@@ -574,6 +595,7 @@ export class Economy {
     // 7. Firm accounts, dividends, prices, exits.
     const dividendPool = { cash: 0 };
     for (const f of this.firms) this.closeFirmBooks(f, dividendPool);
+    this.shadow.inspect();
     this.exitsAndEntries();
     this.banking.endMonth(dividendPool, prev.nominalGdp);
     this.distributeDividends(dividendPool);
@@ -859,7 +881,7 @@ export class Economy {
 
   private governmentPurchases(prev: MacroSnapshot): { units: number; spent: number } {
     const price = prev.producerPrice > 0 ? prev.producerPrice : this.structural.initialPrice;
-    const budget = this.policy.govSpendingShare * this.potentialOutput() * price;
+    const budget = (this.policy.govSpendingShare + this.shadow.inspectorCost()) * this.potentialOutput() * price;
     // Split into many small orders so purchases spread across firms.
     const orders = 40;
     let units = 0;
@@ -909,7 +931,7 @@ export class Economy {
     const loanRate = this.banking.firmRate(this.banking.banks[f.bank]) / 12;
 
     f.profit = f.revenue - f.wageBill - f.investment - f.loan * loanRate;
-    if (f.profit > 0) gov.taxes += this.pay(f, gov, f.profit * p.corporateTax);
+    if (f.profit > 0) gov.taxes += this.pay(f, gov, this.shadow.profitTax(f));
 
     // Repay a slice of the loan if cash allows.
     if (f.loan > 0) {
@@ -1197,6 +1219,7 @@ export class Economy {
       if (on === undefined || on === this.systems[id]) continue;
       this.systems[id] = on;
       if (id === "banks") this.banking.setCompeting(on);
+      if (id === "shadow" && !on) this.shadow.stop();
       this.log(on ? `${name} switched on.` : `${name} switched off. ${off}`);
     }
   }
@@ -1251,9 +1274,10 @@ export class Economy {
     if (!(priceLevel > 0)) priceLevel = prevPrice;
     const producerPrice = priceLevel;
     const t = this.trade;
+    const hidden = this.shadow.month;
     // What people here pay: home goods sold at home plus imports, tariffs included.
     const boughtUnits = soldUnits - t.exportUnits + t.importUnits;
-    if (t.importUnits > 0 && boughtUnits > 0) priceLevel = (revenue - t.exports + t.imports + t.tariffs) / boughtUnits;
+    if (t.importUnits > 0 && boughtUnits > 0) priceLevel = (revenue - t.exports + t.imports + t.tariffs + hidden.smugglerFees) / boughtUnits;
 
     const s = this.structural;
     const workingAge = hh.filter((x) => !isRetired(x, s));
@@ -1322,6 +1346,11 @@ export class Economy {
       ...this.povertyRates(month === 0),
       retiredShare: 1 - workingAge.length / hh.length,
       sickShare: employed.length > 0 ? 1 - atWork.length / employed.length : 0,
+      shadowShare: output > 0 ? hidden.output / output : 0,
+      undeclaredShare: atWork.length > 0 ? hidden.workers / atWork.length : 0,
+      smuggledUnits: hidden.smuggledUnits,
+      taxGap: nominalGdp > 0 ? (hidden.taxLost + hidden.tariffsLost) / nominalGdp : 0,
+      fines: hidden.fines,
     };
   }
 
