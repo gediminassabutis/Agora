@@ -78,7 +78,7 @@ describe("new policy levers", () => {
   it("a tax-free allowance narrows the income gap", () => {
     const seeds = [1, 2, 3];
     const base = across(seeds, (s) => economy(s), 60, "incomeGini", 24);
-    const allowance = across(seeds, (s) => economy(s, { taxFreeAllowance: 0.5, incomeTax: 0.35 }), 60, "incomeGini", 24);
+    const allowance = across(seeds, (s) => economy(s, { taxFreeAllowance: 0.5, incomeTax: 0.49 }), 60, "incomeGini", 24);
     expect(allowance).toBeLessThan(base);
   });
 });

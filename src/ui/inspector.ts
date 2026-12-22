@@ -6,6 +6,7 @@
  */
 import type { Firm, Household } from "../sim/agents.ts";
 import type { Economy } from "../sim/economy.ts";
+import { isRetired } from "../sim/people.ts";
 import { LineChart } from "./chart.ts";
 import { tipIcon } from "./tips.ts";
 
@@ -41,7 +42,10 @@ const FIRM_HELP = {
 const HH_HELP = {
   skill: "How productive this person is at work. Pay is the firm's wage offer times skill, so doubling skill doubles their wage, and their employer produces more.",
   spending: "How much of their income and savings this household spends, compared with a normal household. 0% means they save everything; 200% means they spend twice the usual amount.",
-  work: "Untick to have this person stop working (think retiring or going back to study). They leave their job, don't look for another, and live on benefits and savings.",
+  work: "Untick to have this person stop working (think going back to study). They leave their job, don't look for another, and live on benefits and savings.",
+  age: "People stop working at 67 and live on the state pension, their savings and any shares they own. When someone dies, a 20-year-old heir takes over the household.",
+  children: "Children under 18 at home. They bring in child benefit, but the household spends a little more and pays more rent for a bigger home.",
+  renter: "Tenants pay rent every month. Those on low incomes with little saved get housing benefit, if there is any.",
   forgive: "Their bank writes off everything this household owes and takes the loss.",
   cash: "Give this household money from the government, or take some away as a one-off tax.",
 };
@@ -377,16 +381,19 @@ export class Inspector {
 
   private buildHousehold(h: Household): void {
     const id = h.id;
-    this.panel.innerHTML = `${this.header(`Household #${id}`, "One person: works (or looks for work), earns, spends and saves.")}
+    this.panel.innerHTML = `${this.header(`Household #${id}`, "One adult and any children: works, looks for work or is retired, and spends and saves.")}
       <div class="insp-summary" data-summary></div>
       <dl class="insp-stats" data-stats></dl>
       ${this.chartBlock("insp-chart-a", "Savings")}
-      ${this.chartBlock("insp-chart-b", "Take-home income and spending")}
+      ${this.chartBlock("insp-chart-b", "Income after rent, and spending")}
       <section class="insp-controls">
         <h3>Change this household</h3>
         <p class="muted">Changes apply from the next month. Everything you change is listed in the timeline.</p>
         ${this.slider("skill", "Skill", HH_HELP.skill, 0.2, 4, 0.05)}
         ${this.slider("spending", "Spending", HH_HELP.spending, 0, 2, 0.05)}
+        ${this.slider("age", "Age", HH_HELP.age, 20, 95, 1)}
+        ${this.slider("children", "Children", HH_HELP.children, 0, 4, 1)}
+        <span class="toggle"><label><input type="checkbox" data-renter /> Rents their home</label>${tipIcon(HH_HELP.renter, "Rents their home")}</span>
         <span class="toggle"><label><input type="checkbox" data-work /> Wants to work</label>${tipIcon(HH_HELP.work, "Wants to work")}</span>
         <div class="insp-row"><button type="button" data-quit>Quit their job</button></div>
         ${this.moneyBlock(HH_HELP.cash)}
@@ -412,6 +419,19 @@ export class Inspector {
       econ().editHousehold(id, { spendingFactor: Number(spending.value) });
       this.hooks.changed();
     });
+    for (const key of ["age", "children"] as const) {
+      const input = this.input(key);
+      input.addEventListener("input", () => this.setOutput(key, input.value));
+      input.addEventListener("change", () => {
+        econ().editHousehold(id, { [key]: Number(input.value) });
+        this.hooks.changed();
+      });
+    }
+    const renter = this.panel.querySelector<HTMLInputElement>("[data-renter]")!;
+    renter.addEventListener("change", () => {
+      econ().editHousehold(id, { renter: renter.checked });
+      this.hooks.changed();
+    });
     const work = this.panel.querySelector<HTMLInputElement>("[data-work]")!;
     work.addEventListener("change", () => {
       econ().editHousehold(id, { seeksWork: work.checked });
@@ -435,11 +455,18 @@ export class Inspector {
     const price = e.history[e.history.length - 1].priceLevel;
     const employer = h.employer !== null ? e.firms[h.employer] : null;
     const firmLink = (f: Firm) => `<button type="button" class="link" data-goto-firm="${f.generation}">firm #${f.generation}</button>`;
-    const status = employer
+    const retired = isRetired(h, e.structural);
+    const status = retired
+      ? `Retired, living on a pension, savings and any income from shares.`
+      : employer && h.sick
+      ? `Off sick from ${firmLink(employer)}, which keeps the job open but doesn't pay them.`
+      : employer
       ? `Works at ${firmLink(employer)}, earning <b>${num(h.wage)}</b> a month before tax.`
       : !h.seeksWork
         ? `Not working and not looking for work (you switched this off).`
         : `Out of work for <b>${h.monthsUnemployed}</b> month${h.monthsUnemployed === 1 ? "" : "s"}, living on benefits and savings.`;
+    const family = `Aged ${Math.floor(h.age / 12)}${h.children.length > 0 ? `, with ${h.children.length} ${h.children.length === 1 ? "child" : "children"} at home` : ""}. `;
+    const poor = e.month > 0 && e.livingStandard(h) < e.povertyLine() ? " They are <b>below the poverty line</b>." : "";
     const months = h.consumption > 0 ? h.cash / h.consumption : Infinity;
     const cushion = Number.isFinite(months) ? ` Their savings would cover about ${months < 1 ? "less than a month" : `${Math.round(months)} month${Math.round(months) === 1 ? "" : "s"}`} of spending.` : "";
     const bank = e.banking.banks[h.bank];
@@ -450,12 +477,16 @@ export class Inspector {
           ? ` They owe ${bank.name} <b>${num(h.loan)}</b> at ${pct(e.banking.householdRate(bank))} a year${h.missedPayments > 0 ? `, and have missed ${h.missedPayments} payment${h.missedPayments === 1 ? "" : "s"}` : ""}.`
           : "";
     const shop = h.lastSupplier !== null && e.firms[h.lastSupplier] ? ` Usually shops at ${firmLink(e.firms[h.lastSupplier])}.` : "";
-    this.panel.querySelector("[data-summary]")!.innerHTML = `${status}${cushion}${debt}${shop}`;
+    this.panel.querySelector("[data-summary]")!.innerHTML = `${family}${status}${poor}${cushion}${debt}${shop}`;
     const rows: Array<[string, string]> = [
-      ["Status", employer ? "Employed" : h.seeksWork ? "Unemployed" : "Not working"],
+      ["Status", retired ? "Retired" : employer ? (h.sick ? "Off sick" : "Employed") : h.seeksWork ? "Unemployed" : "Not working"],
+      ["Age", String(Math.floor(h.age / 12))],
+      ["Children", String(h.children.length)],
       ["Skill", h.skill.toFixed(2)],
-      ["Monthly wage", employer ? num(h.wage) : "–"],
-      ["Take-home income", num(h.income)],
+      ["Monthly wage", employer && !h.sick ? num(h.wage) : "–"],
+      ["Benefits", num(h.benefits)],
+      ["Rent", h.renter ? num(h.rent) : "owns home"],
+      ["Income after rent", num(h.income)],
       ["Spending", num(h.consumption)],
       ["Savings", num(h.cash)],
       ["Bank", bank.name],
@@ -474,6 +505,11 @@ export class Inspector {
     this.setOutput("skill", h.skill.toFixed(2));
     this.setValue(this.input("spending"), h.spendingFactor);
     this.setOutput("spending", pct(h.spendingFactor, 0));
+    this.setValue(this.input("age"), Math.floor(h.age / 12));
+    this.setOutput("age", String(Math.floor(h.age / 12)));
+    this.setValue(this.input("children"), h.children.length);
+    this.setOutput("children", String(h.children.length));
+    this.setValue(this.panel.querySelector<HTMLInputElement>("[data-renter]")!, h.renter);
     this.setValue(this.panel.querySelector<HTMLInputElement>("[data-work]")!, h.seeksWork);
     this.panel.querySelector<HTMLButtonElement>("[data-quit]")!.disabled = employer === null;
     this.panel.querySelector<HTMLButtonElement>("[data-forgive]")!.disabled = h.loan <= 0;
@@ -494,7 +530,7 @@ export class Inspector {
     } else {
       this.charts[0].setData([{ label: "Savings", color: "--series-1", values: t.map((p) => p.a) }]);
       this.charts[1].setData([
-        { label: "Take-home income", color: "--series-3", values: t.map((p) => p.b) },
+        { label: "Income after rent", color: "--series-3", values: t.map((p) => p.b) },
         { label: "Spending", color: "--series-2", values: t.map((p) => p.c) },
       ]);
     }

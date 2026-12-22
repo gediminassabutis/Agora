@@ -1,3 +1,4 @@
+import { isRetired } from "./people.ts";
 import type { Bank, Borrower, Firm, Government, Household } from "./agents.ts";
 import { bankEquity } from "./agents.ts";
 import type { PolicyConfig, StructuralConfig } from "./config.ts";
@@ -346,7 +347,7 @@ export class Banking {
     const interest = (h.loan * this.householdRate(b)) / 12;
     const principal = Math.min(h.loan, Math.max(h.loan * s.householdLoanRepayment, 0.01 * avgWage));
     // Food and rent come first. In work that takes little; out of work people hang on to their savings.
-    const cushion = h.employer === null ? s.repaymentCushion : 0.3;
+    const cushion = h.employer === null && !isRetired(h, s) ? s.repaymentCushion : 0.3;
     const affordable = Math.max(0, h.cash - cushion * h.wage);
     const interestPaid = this.host.pay(h, b, Math.min(interest, affordable));
     b.profit += interest;

@@ -257,6 +257,20 @@ export function tellStory(e: Economy): Story {
     sentences.push(`Government debt fell by ${pts(dd)} to ${pct(after.debtToGdp, 0)} of GDP, as taxes now cover more than spending.`);
   }
 
+  // ---- poverty
+  const poorer = after.poverty - before.poverty;
+  if (Math.abs(poorer) > 0.02) {
+    const groups: Array<[string, number]> = [
+      ["pensioners", after.pensionerPoverty - before.pensionerPoverty],
+      ["children", after.childPoverty - before.childPoverty],
+    ];
+    const [who, by] = groups.sort((a, b) => Math.sign(poorer) * (b[1] - a[1]))[0];
+    sentences.push(
+      `Poverty ${poorer > 0 ? "rose" : "fell"} from ${pct(before.poverty, 0)} to ${pct(after.poverty, 0)} of people.` +
+        (by * Math.sign(poorer) > 0.05 ? ` The change was biggest among ${who}.` : ""),
+    );
+  }
+
   // ---- trade and the currency
   if (e.systems.countries) sentences.push(...tradeSentences(before, after, e));
 

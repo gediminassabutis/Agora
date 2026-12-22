@@ -3,6 +3,7 @@ import { bankEquity } from "../sim/agents.ts";
 import { type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import type { Economy, MacroSnapshot, ShockKind } from "../sim/economy.ts";
 import { parties, type PartyId } from "../sim/politics.ts";
+import { isRetired } from "../sim/people.ts";
 import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type WorldScenario, worldScenarios } from "../sim/scenarios.ts";
 import { lorenz } from "../sim/stats.ts";
 import { allSystems, systemDefs, type SystemId, type Systems } from "../sim/systems.ts";
@@ -103,8 +104,14 @@ const fiscal: SliderDef[] = [
   { key: "corporateTax", label: "Corporate tax", min: 0, max: 0.5, step: 0.01, format: pct0, help: "Tax on firm profits.", govControlled: true },
   { key: "wealthTax", label: "Wealth tax", min: 0, max: 0.05, step: 0.0025, format: noneOr((v) => `${(v * 100).toFixed(2).replace(/0$/, "")}% a year`), help: "On savings above three months' pay.", govControlled: true },
   { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Real purchases as a share of potential output.", govControlled: true },
+];
+const benefits: SliderDef[] = [
+  { key: "pension", label: "State pension", min: 0, max: 0.8, step: 0.05, format: noneOr(ofAvgPay), help: "Paid to everyone aged 67 and over.", govControlled: true },
+  { key: "childBenefit", label: "Child benefit", min: 0, max: 0.25, step: 0.01, format: noneOr(ofAvgPay), help: "Paid for each child under 18.", govControlled: true },
+  { key: "housingBenefit", label: "Housing benefit", min: 0, max: 1, step: 0.05, format: noneOr((v) => `${pct0(v)} of rent`), help: "For tenants on low incomes with little saved.", govControlled: true },
+  { key: "sicknessBenefit", label: "Sickness benefit", min: 0, max: 1, step: 0.05, format: noneOr((v) => `${pct0(v)} of usual pay`), help: "For workers too ill to work.", govControlled: true },
   { key: "benefitReplacement", label: "Unemployment benefit", min: 0, max: 1, step: 0.05, format: pct0, help: "As a share of the average wage.", govControlled: true },
-  { key: "basicIncome", label: "Basic income", min: 0, max: 0.5, step: 0.05, format: noneOr((v) => `${Math.round(v * 100)}% of avg pay`), help: "Paid to everyone every month.", govControlled: true },
+  { key: "basicIncome", label: "Basic income", min: 0, max: 0.5, step: 0.05, format: noneOr(ofAvgPay), help: "Paid to every adult every month.", govControlled: true },
 ];
 const trade: SliderDef[] = [
   { key: "importTariff", label: "Import tariff", min: 0, max: 0.5, step: 0.01, format: noneOr(pct0), help: "Tax on goods bought from other countries.", govControlled: true },
@@ -123,6 +130,9 @@ const markets: SliderDef[] = [
   { key: "confidence", label: "Household confidence", min: 0.7, max: 1.2, step: 0.01, format: (v) => v.toFixed(2), help: "Multiplies how much households want to spend." },
 ];
 
+function ofAvgPay(v: number) {
+  return `${pct0(v)} of avg pay`;
+}
 function pct0(v: number) {
   return `${Math.round(v * 100)}%`;
 }
@@ -190,7 +200,7 @@ function minimumWageShare(e: Economy): number {
 function syncSlidersFromPolicy(): void {
   // A governing party moves the minimum wage with average pay, so read it back as a share.
   if (economy.partyGoverns) minimumWagePct = minimumWageShare(economy);
-  for (const defs of [fiscal, trade, monetary, markets]) {
+  for (const defs of [fiscal, benefits, trade, monetary, markets]) {
     for (const d of defs) {
       const input = sliderInputs.get(d.key)!;
       const v = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
@@ -215,7 +225,7 @@ function updateGovLock(): void {
   note.hidden = !locked;
   const inc = economy.politics.incumbent;
   if (locked && inc !== "you") {
-    note.textContent = `The ${parties[inc].name} sets these${economy.systems.countries ? ", the import tariff" : ""} and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
+    note.textContent = `The ${parties[inc].name} sets these, the benefits${economy.systems.countries ? ", the import tariff" : ""} and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
   }
 }
 
@@ -269,7 +279,7 @@ const macroDefs: MacroChartDef[] = [
   },
   {
     title: "Unemployment",
-    subtitle: "Share of households without a job.",
+    subtitle: "Share of the workforce without a job.",
     format: (v) => pct(v, 0),
     tipFormat: (v) => pct(v, 1),
     includeZero: true,
@@ -325,6 +335,30 @@ const macroDefs: MacroChartDef[] = [
     series: [
       { label: "Wealth Gini", color: "--series-1", get: (s) => s.wealthGini },
       { label: "Income Gini", color: "--series-2", get: (s) => s.incomeGini, smooth: 3 },
+    ],
+  },
+  {
+    title: "Benefits",
+    subtitle: "What the government pays households, as a share of GDP (3-month average).",
+    format: (v) => pct(v, 0),
+    tipFormat: (v) => pct(v, 1),
+    includeZero: true,
+    series: [
+      { label: "Pensions", color: "--series-1", get: (s) => s.pensions / s.nominalGdp, smooth: 3 },
+      { label: "Unemployment and sickness", color: "--series-2", get: (s) => (s.unemploymentBenefits + s.sicknessBenefits) / s.nominalGdp, smooth: 3 },
+      { label: "Children, housing and basic income", color: "--series-3", get: (s) => (s.childBenefits + s.housingBenefits + s.basicIncomes) / s.nominalGdp, smooth: 3 },
+    ],
+  },
+  {
+    title: "Poverty",
+    subtitle: "Share living on less than 60% of the typical income, after rent (3-month average).",
+    format: (v) => pct(v, 0),
+    tipFormat: (v) => pct(v, 1),
+    includeZero: true,
+    series: [
+      { label: "Everyone", color: "--series-1", get: (s) => s.poverty, smooth: 3 },
+      { label: "Children", color: "--series-2", get: (s) => s.childPoverty, smooth: 3 },
+      { label: "Pensioners", color: "--series-3", get: (s) => s.pensionerPoverty, smooth: 3 },
     ],
   },
   {
@@ -422,11 +456,12 @@ function renderKpis(): void {
   const tiles: Array<{ label: string; value: string; note: string; system?: SystemId }> = [
     { label: "GDP growth", value: Number.isFinite(growth) ? pct(growth) : "–", note: "last 12 months vs. the 12 before" },
     { label: "Inflation", value: pct(s.inflation), note: `target ${pct(economy.policy.inflationTarget)}` },
-    { label: "Unemployment", value: pct(s.unemployment), note: `${economy.households.filter((x) => x.employer === null).length} people` },
+    { label: "Unemployment", value: pct(s.unemployment), note: `${economy.households.filter((x) => x.employer === null && !isRetired(x, economy.structural)).length} people` },
     { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.sharedRate !== null ? `shared by the ${world.unionOf(selectedCountry)?.name}` : economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
     { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: `deficit ${pct(avg("deficitToGdp", n - 12, n))} of GDP` },
     { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP", system: "countries" },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
+    { label: "Poverty", value: pct(avg("poverty", n - 3, n)), note: `children ${pct(avg("childPoverty", n - 3, n), 0)}, pensioners ${pct(avg("pensionerPoverty", n - 3, n), 0)}` },
     { label: "Approval", value: pct(s.approval, 0), note: approvalNote(), system: "politics" },
   ];
   $("kpis").innerHTML = tiles
@@ -467,6 +502,8 @@ function buildPartyCards(): void {
       return `<div class="party-card">${partyChip(id)}<p>${p.leaning === "left" ? "Left-leaning." : "Right-leaning."} ${p.pitch}</p><ul>
         ${row("Income tax", pct0(t.incomeTax))}${row("Corporate tax", pct0(t.corporateTax))}${row("Government spending", pct0(t.govSpendingShare))}
         ${row("Unemployment benefit", pct0(t.benefitReplacement))}${row("Minimum wage", t.minimumWagePct ? `${pct0(t.minimumWagePct)} of avg pay` : "none")}
+        ${row("State pension", ofAvgPay(t.pension))}${row("Child benefit", ofAvgPay(t.childBenefit))}
+        ${row("Housing benefit", `${pct0(t.housingBenefit)} of rent`)}${row("Sickness benefit", `${pct0(t.sicknessBenefit)} of usual pay`)}
         ${row("Tax-free allowance", t.taxFreeAllowance ? `${pct0(t.taxFreeAllowance)} of avg pay` : "none")}${row("Wealth tax", t.wealthTax ? `${(t.wealthTax * 100).toFixed(1)}% a year` : "none")}
         ${row("In a slump", `raises spending by ${pct0(p.stimulus)} of output`)}${row("Cuts back when debt passes", `${pct0(p.debtLimit)} of GDP`)}
       </ul></div>`;
@@ -600,17 +637,20 @@ function renderMicro(): void {
       .join("") +
     "</tbody>";
 
-  const price = economy.history[economy.history.length - 1].priceLevel;
   $("household-table").innerHTML =
-    `<thead><tr><th>Household</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Take-home income</th><th>Spending</th><th>Savings</th><th data-system="householdLoans">Debt</th><th>Savings in goods</th><th>Owns</th></tr></thead><tbody>` +
+    `<thead><tr><th>Household</th><th>Age</th><th>Children</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Benefits</th><th>Rent</th><th>Income after rent</th><th>Spending</th><th>Savings</th><th data-system="householdLoans">Debt</th><th>Owns</th></tr></thead><tbody>` +
     shownHouseholds()
       .map((id) => {
         const x = economy.households[id];
         const status =
-          x.employer === null
+          isRetired(x, economy.structural)
+            ? `<span class="badge">Retired</span>`
+            : x.employer === null
             ? `<span class="badge warn">Unemployed ${x.monthsUnemployed}m</span>`
-            : `<span class="badge ok">At firm #${economy.firms[x.employer].generation}</span>`;
-        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null ? "–" : num(x.wage)}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td data-system="householdLoans">${num(x.loan)}</td><td>${num(x.cash / price)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
+            : x.sick
+              ? `<span class="badge">Off sick from firm #${economy.firms[x.employer].generation}</span>`
+              : `<span class="badge ok">At firm #${economy.firms[x.employer].generation}</span>`;
+        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${Math.floor(x.age / 12)}</td><td>${x.children.length || "–"}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null || x.sick ? "–" : num(x.wage)}</td><td>${x.benefits > 0 ? num(x.benefits) : "–"}</td><td>${x.renter ? num(x.rent) : "–"}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td data-system="householdLoans">${num(x.loan)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
       })
       .join("") +
     "</tbody>";
@@ -1295,6 +1335,7 @@ function boot(): void {
   installSystemRules();
   buildSystems();
   buildSliders($("fiscal"), fiscal);
+  buildSliders($("benefits"), benefits);
   buildSliders($("trade"), trade);
   buildSliders($("monetary"), monetary);
   buildSliders($("markets"), markets);

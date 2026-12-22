@@ -54,12 +54,12 @@ export const scenarios: Scenario[] = [
     title: "Government stimulus",
     summary: "The government spends more and cuts taxes.",
     intro: () =>
-      "The government raises its spending from 22% to 30% of the economy and cuts income tax from 20% to 15%, paying for it by borrowing.",
+      "The government raises its spending from 22% to 30% of the economy and cuts income tax from 34% to 29%, paying for it by borrowing.",
     watch:
       "Extra spending creates sales and jobs, so watch unemployment fall. The cost shows up as rising government debt and, if the economy overheats, inflation.",
     apply(e) {
-      e.setPolicy({ govSpendingShare: 0.3, incomeTax: 0.15 });
-      e.log("Scenario started: Government stimulus. Spending up to 30% of output, income tax down to 15%.");
+      e.setPolicy({ govSpendingShare: 0.3, incomeTax: 0.29 });
+      e.log("Scenario started: Government stimulus. Spending up to 30% of output, income tax down to 29%.");
     },
   },
   {
@@ -92,12 +92,12 @@ export const scenarios: Scenario[] = [
     title: "Austerity",
     summary: "The government cuts spending to reduce debt.",
     intro: () =>
-      "The government cuts its spending from 22% to 15% of the economy and raises income tax to 25% to pay down its debt.",
+      "The government cuts its spending from 22% to 15% of the economy and raises income tax to 39% to pay down its debt.",
     watch:
       "Less public spending means fewer sales for firms, so watch for job losses. Then check whether government debt actually falls as a share of GDP.",
     apply(e) {
-      e.setPolicy({ govSpendingShare: 0.15, incomeTax: 0.25 });
-      e.log("Scenario started: Austerity. Spending cut to 15% of output, income tax up to 25%.");
+      e.setPolicy({ govSpendingShare: 0.15, incomeTax: 0.39 });
+      e.log("Scenario started: Austerity. Spending cut to 15% of output, income tax up to 39%.");
     },
   },
   {
