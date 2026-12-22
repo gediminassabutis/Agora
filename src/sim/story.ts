@@ -258,7 +258,7 @@ export function tellStory(e: Economy): Story {
   }
 
   // ---- trade and the currency
-  sentences.push(...tradeSentences(before, after, e));
+  if (e.systems.countries) sentences.push(...tradeSentences(before, after, e));
 
   // ---- firms and banks
   const bust = h.filter((s) => s.month > from && s.month < now).reduce((a, s) => a + s.bankruptcies, 0);
