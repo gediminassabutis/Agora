@@ -88,9 +88,10 @@ export class LineChart {
   }
 
   setData(series: Series[]): void {
-    const firstTime = this.series.length === 0;
+    const labels = (list: Series[]) => list.map((s) => s.label).join("|");
+    const changed = labels(this.series) !== labels(series);
     this.series = series;
-    if (firstTime && this.opts.legend && series.length > 1) {
+    if (changed && this.opts.legend) {
       this.opts.legend.innerHTML = series
         .map(
           (s) =>

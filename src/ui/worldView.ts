@@ -260,13 +260,13 @@ export class WorldView {
       const g = growth(c);
       return `<tr class="clickable" data-country="${i}" tabindex="0" title="Open ${c.def.name}">
         <td><span class="country-dot" style="--c: var(${countryColor(i)})"></span><b>${c.def.name}</b></td>
-        <td>${partyChip(inc)}</td><td>${w.unionOf(i)?.name ?? "–"}</td><td>${c.def.households.toLocaleString("en-GB")}</td><td>${(recent(c, "realGdp") / c.def.households).toFixed(0)}</td>
+        <td data-system="politics">${partyChip(inc)}</td><td>${w.unionOf(i)?.name ?? "–"}</td><td>${c.def.households.toLocaleString("en-GB")}</td><td>${(recent(c, "realGdp") / c.def.households).toFixed(0)}</td>
         <td>${Number.isFinite(g) ? pct(g) : "–"}</td><td>${pct(recent(c, "inflation"))}</td><td>${pct(recent(c, "unemployment"))}</td>
         <td>${pct(recent(c, "policyRate"))}</td><td>${pct(recent(c, "debtToGdp"), 0)}</td><td>${pct(recent(c, "tradeBalance"))}</td>
         <td>${(e.currency * 100).toFixed(0)}</td><td>${pct(e.policy.importTariff, 0)}</td>
-        <td title="${inc === "you" ? "People who like how things are run" : `Would vote for the ${parties[inc].name} today`}">${pct(e.politics.approval, 0)}</td></tr>`;
+        <td data-system="politics" title="${inc === "you" ? "People who like how things are run" : `Would vote for the ${parties[inc].name} today`}">${pct(e.politics.approval, 0)}</td></tr>`;
     });
-    return `<thead><tr><th>Country</th><th>Government</th><th>Union</th><th>Households</th><th>Output each</th><th>Growth</th><th>Inflation</th><th>Jobless</th><th>Interest</th><th>Debt / GDP</th><th>Trade balance</th><th>Currency</th><th>Tariff</th><th>Approval</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+    return `<thead><tr><th>Country</th><th data-system="politics">Government</th><th>Union</th><th>Households</th><th>Output each</th><th>Growth</th><th>Inflation</th><th>Jobless</th><th>Interest</th><th>Debt / GDP</th><th>Trade balance</th><th>Currency</th><th>Tariff</th><th data-system="politics">Approval</th></tr></thead><tbody>${rows.join("")}</tbody>`;
   }
 
   private tradeTable(w: World): string {
