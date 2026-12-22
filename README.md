@@ -107,10 +107,22 @@ Code layout:
 
 The app is a static site, so **Azure Static Web Apps (Free plan)** is all you need.
 
-1. In the Azure Portal, create a **Static Web App**. Pick the Free plan and choose **Other** as the deployment source (the workflow in this repo handles deployment).
-2. Open the new resource, choose **Manage deployment token**, and copy the token.
-3. In GitHub, add it as a repository secret named `AZURE_STATIC_WEB_APPS_API_TOKEN` (Settings → Secrets and variables → Actions).
-4. Push to `main`. `.github/workflows/ci.yml` type-checks, tests, builds and deploys. Pull requests get their own preview URL, removed when the PR closes.
+`infra/main.bicep` describes the Azure side: a resource group called `Agora` with one Static Web App in it. `infra/deploy.ps1` creates both, saves the site's deployment token as the GitHub secret `AZURE_STATIC_WEB_APPS_API_TOKEN`, and re-runs the latest workflow run on `main` to publish the app.
+
+1. Install the [Azure CLI](https://aka.ms/installazurecli) and the [GitHub CLI](https://cli.github.com).
+2. Sign in to both, then run the script from the repository folder:
+
+   ```powershell
+   az login
+   gh auth login
+   powershell -ExecutionPolicy Bypass -File infra/deploy.ps1
+   ```
+
+   On macOS or Linux, install PowerShell and use `pwsh infra/deploy.ps1`. The region defaults to West Europe; change it with `-Location`. Use `-Subscription` if you have several, and `-SkipGitHub` to create only the Azure resources. It is safe to run again.
+
+From then on every push to `main` deploys: `.github/workflows/ci.yml` type-checks, tests, builds and uploads. Pull requests get their own preview URL, removed when the PR closes.
+
+To remove everything from Azure, run `az group delete --name Agora`.
 
 Until the secret exists the deploy step is skipped and CI only runs the tests and build. `public/staticwebapp.config.json` sets SPA fallback, caching for hashed assets and a few security headers.
 
