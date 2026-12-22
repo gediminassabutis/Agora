@@ -243,6 +243,7 @@ export class Banking {
    * A month of interest and household loan payments. `others` are extra
    * account holders (money held by anyone who is neither a household nor a
    * firm here); their deposits are spread evenly across the banks.
+   * A negative balance is money they owe, and pays the savings rate instead.
    */
   settle(avgWage: number, others: Account[] = []): void {
     const { households, firms, government: gov, pay } = this.host;
@@ -277,7 +278,10 @@ export class Banking {
     for (const f of firms) payDeposit(this.banks[f.bank], f, f.cash);
     for (const o of others) {
       const share = o.cash / n;
-      for (const b of this.banks) payDeposit(b, o, share);
+      for (const b of this.banks) {
+        if (share >= 0) payDeposit(b, o, share);
+        else b.profit += pay(o, b, (-share * this.depositRate(b)) / 12, true);
+      }
     }
 
     // Reserves are the banks' claim on the government and earn the policy rate;

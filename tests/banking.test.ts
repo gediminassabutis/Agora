@@ -61,6 +61,20 @@ describe("bank accounting", () => {
   });
 });
 
+describe("other account holders", () => {
+  it("earn the savings rate on what they hold and pay it on what they owe", () => {
+    const e = run(economy(42), 1);
+    for (const sign of [1, -1]) {
+      const other = { cash: sign * 100000 };
+      const before = e.totalCash() + other.cash;
+      e.banking.settle(1000, [other]);
+      expect(Math.abs(other.cash)).toBeGreaterThan(100000);
+      expect(Math.sign(other.cash)).toBe(sign);
+      expect(e.totalCash() + other.cash).toBeCloseTo(before, 3);
+    }
+  });
+});
+
 describe("competition", () => {
   it("banks set different rates and customers leave the expensive ones", () => {
     const e = run(economy(3), 12);
