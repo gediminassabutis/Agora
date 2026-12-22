@@ -9,10 +9,12 @@
  *    need their own stream, so switching it doesn't change everyone else's luck.
  * 3. If it leaves something behind when it stops or needs something to start,
  *    handle that in `Economy.setSystems`. Money still only moves through `pay`.
- * 4. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
+ * 4. If the default income tax pays for it, say how much with `incomeTax`, so
+ *    the economy stays in balance without it.
+ * 5. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
  *    HTML, or `system: "<id>"` on a slider, chart, tile or scenario.
  */
-export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "shadow";
+export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "shadow";
 
 export type Systems = Record<SystemId, boolean>;
 
@@ -23,6 +25,8 @@ export interface SystemDef {
   summary: string;
   /** What happens without it, in one or two plain sentences. */
   off: string;
+  /** Part of the default income tax that is only there because of this system. Comes off when it is switched off. */
+  incomeTax?: number;
 }
 
 export const systemDefs: SystemDef[] = [
@@ -51,14 +55,32 @@ export const systemDefs: SystemDef[] = [
     off: "Only firms can borrow. Households live on their income and savings, and pay off what they already owe.",
   },
   {
+    id: "lifeStages",
+    name: "Life stages",
+    summary: "Age, children, rent and illness, and the benefits for them",
+    off: "Nobody ages, raises children, rents or falls ill, and everyone can work. Without pensions and family benefits to pay for, income tax is 14 points lower.",
+    incomeTax: 0.14,
+  },
+  {
     id: "shadow",
     name: "Shadow economy",
     summary: "Undeclared work and smuggling",
-    off: "Everyone declares their pay and pays their tariffs, so no tax inspectors are needed.",
+    off: "Everyone declares their pay and pays their tariffs, so no tax inspectors are needed. Income tax is 1 point lower, because none is dodged.",
+    incomeTax: 0.01,
   },
 ];
 
 /** Everything on, or everything off (the simplest economy the model can run). */
 export function allSystems(on: boolean): Systems {
   return Object.fromEntries(systemDefs.map((d) => [d.id, on])) as Systems;
+}
+
+/** How much lower income tax is than with everything on, because some systems it pays for are off. */
+export function incomeTaxSaved(systems: Systems): number {
+  return systemDefs.reduce((a, d) => a + (systems[d.id] ? 0 : (d.incomeTax ?? 0)), 0);
+}
+
+/** An income tax set with everything on, adjusted to the systems that are on. */
+export function adjustIncomeTax(rate: number, systems: Systems): number {
+  return Math.max(0, Math.round((rate - incomeTaxSaved(systems)) * 1e6) / 1e6);
 }

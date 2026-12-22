@@ -1,4 +1,4 @@
-import { allSystems, type Systems } from "./systems.ts";
+import { adjustIncomeTax, allSystems, type Systems } from "./systems.ts";
 
 /**
  * Every tunable number in the model. Structural parameters are fixed for a
@@ -284,10 +284,11 @@ export function defaultConfig(overrides?: {
   policy?: Partial<PolicyConfig>;
   systems?: Partial<Systems>;
 }): SimConfig {
+  const systems = { ...allSystems(true), ...overrides?.systems };
   return {
     structural: { ...defaultStructural, ...overrides?.structural },
-    policy: { ...defaultPolicy, ...overrides?.policy },
-    systems: { ...allSystems(true), ...overrides?.systems },
+    policy: { ...defaultPolicy, incomeTax: adjustIncomeTax(defaultPolicy.incomeTax, systems), ...overrides?.policy },
+    systems,
   };
 }
 

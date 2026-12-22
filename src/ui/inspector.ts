@@ -382,19 +382,21 @@ export class Inspector {
 
   private buildHousehold(h: Household): void {
     const id = h.id;
-    this.panel.innerHTML = `${this.header(`Household #${id}`, "One adult and any children: works, looks for work or is retired, and spends and saves.")}
+    this.panel.innerHTML = `${this.header(`Household #${id}`, this.hooks.economy().systems.lifeStages ? "One adult and any children: works, looks for work or is retired, and spends and saves." : "One person: works (or looks for work), earns, spends and saves.")}
       <div class="insp-summary" data-summary></div>
       <dl class="insp-stats" data-stats></dl>
       ${this.chartBlock("insp-chart-a", "Savings")}
-      ${this.chartBlock("insp-chart-b", "Income after rent, and spending")}
+      ${this.chartBlock("insp-chart-b", "Income and spending")}
       <section class="insp-controls">
         <h3>Change this household</h3>
         <p class="muted">Changes apply from the next month. Everything you change is listed in the timeline.</p>
         ${this.slider("skill", "Skill", HH_HELP.skill, 0.2, 4, 0.05)}
         ${this.slider("spending", "Spending", HH_HELP.spending, 0, 2, 0.05)}
+        <div class="insp-group" data-system="lifeStages">
         ${this.slider("age", "Age", HH_HELP.age, 20, 95, 1)}
         ${this.slider("children", "Children", HH_HELP.children, 0, 4, 1)}
         <span class="toggle"><label><input type="checkbox" data-renter /> Rents their home</label>${tipIcon(HH_HELP.renter, "Rents their home")}</span>
+        </div>
         <span class="toggle"><label><input type="checkbox" data-work /> Wants to work</label>${tipIcon(HH_HELP.work, "Wants to work")}</span>
         <div class="insp-row"><button type="button" data-quit>Quit their job</button></div>
         ${this.moneyBlock(HH_HELP.cash)}
@@ -466,8 +468,9 @@ export class Inspector {
       : !h.seeksWork
         ? `Not working and not looking for work (you switched this off).`
         : `Out of work for <b>${h.monthsUnemployed}</b> month${h.monthsUnemployed === 1 ? "" : "s"}, living on benefits and savings.`;
-    const family = `Aged ${Math.floor(h.age / 12)}${h.children.length > 0 ? `, with ${h.children.length} ${h.children.length === 1 ? "child" : "children"} at home` : ""}. `;
-    const poor = e.month > 0 && e.livingStandard(h) < e.povertyLine() ? " They are <b>below the poverty line</b>." : "";
+    const life = e.systems.lifeStages;
+    const family = !life ? "" : `Aged ${Math.floor(h.age / 12)}${h.children.length > 0 ? `, with ${h.children.length} ${h.children.length === 1 ? "child" : "children"} at home` : ""}. `;
+    const poor = life && e.month > 0 && e.livingStandard(h) < e.povertyLine() ? " They are <b>below the poverty line</b>." : "";
     const months = h.consumption > 0 ? h.cash / h.consumption : Infinity;
     const cushion = Number.isFinite(months) ? ` Their savings would cover about ${months < 1 ? "less than a month" : `${Math.round(months)} month${Math.round(months) === 1 ? "" : "s"}`} of spending.` : "";
     const bank = e.banking.banks[h.bank];
@@ -481,13 +484,12 @@ export class Inspector {
     this.panel.querySelector("[data-summary]")!.innerHTML = `${family}${status}${poor}${cushion}${debt}${shop}`;
     const rows: Array<[string, string]> = [
       ["Status", retired ? "Retired" : employer ? (h.sick ? "Off sick" : "Employed") : h.seeksWork ? "Unemployed" : "Not working"],
-      ["Age", String(Math.floor(h.age / 12))],
-      ["Children", String(h.children.length)],
+      ...(life ? ([["Age", String(Math.floor(h.age / 12))], ["Children", String(h.children.length)]] as Array<[string, string]>) : []),
       ["Skill", h.skill.toFixed(2)],
       ["Monthly wage", employer && !h.sick ? num(h.wage) : "–"],
       ["Benefits", num(h.benefits)],
-      ["Rent", h.renter ? num(h.rent) : "owns home"],
-      ["Income after rent", num(h.income)],
+      ...(life ? ([["Rent", h.renter ? num(h.rent) : "owns home"]] as Array<[string, string]>) : []),
+      [life ? "Income after rent" : "Take-home income", num(h.income)],
       ["Spending", num(h.consumption)],
       ["Savings", num(h.cash)],
       ["Bank", bank.name],
@@ -531,7 +533,7 @@ export class Inspector {
     } else {
       this.charts[0].setData([{ label: "Savings", color: "--series-1", values: t.map((p) => p.a) }]);
       this.charts[1].setData([
-        { label: "Income after rent", color: "--series-3", values: t.map((p) => p.b) },
+        { label: this.hooks.economy().systems.lifeStages ? "Income after rent" : "Take-home income", color: "--series-3", values: t.map((p) => p.b) },
         { label: "Spending", color: "--series-2", values: t.map((p) => p.c) },
       ]);
     }

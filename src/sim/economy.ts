@@ -8,7 +8,7 @@ import {
 } from "./agents.ts";
 import { Banking } from "./banking.ts";
 import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
-import { ADULT_AGE, inWorkforce, isRetired, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare } from "./people.ts";
+import { ADULT_AGE, inWorkforce, isRetired, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare, WITHOUT_LIFE_STAGES } from "./people.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
 import { ShadowEconomy } from "./shadow.ts";
@@ -158,7 +158,9 @@ export interface EventLogEntry {
 const NOTHING_BOUGHT = { units: 0, spent: 0 };
 
 export class Economy {
+  /** The numbers in force now. Some change while life stages are switched off. */
   readonly structural: StructuralConfig;
+  private readonly configured: StructuralConfig;
   policy: PolicyConfig;
   /** Which parts of the model are switched on. Change them with `setSystems`. */
   readonly systems: Systems;
@@ -210,7 +212,8 @@ export class Economy {
   private flows = { avgWagePrev: 0, wages: 0, households: 0, government: 0, investment: 0 };
 
   constructor(config: SimConfig) {
-    this.structural = { ...config.structural };
+    this.configured = config.structural;
+    this.structural = { ...config.structural, ...(config.systems.lifeStages ? {} : WITHOUT_LIFE_STAGES) };
     this.policy = { ...config.policy };
     this.systems = { ...config.systems };
     this.rng = new Rng(this.structural.seed);
@@ -434,7 +437,7 @@ export class Economy {
     const avgWagePrev = prev.avgWage > 0 ? prev.avgWage : s.initialWage;
 
     // 0. A month of life: birthdays, births, illness, retirement and death.
-    this.life(avgWagePrev);
+    if (this.systems.lifeStages) this.life(avgWagePrev);
 
     // 1. Firms plan production and wages, and secure financing.
     for (const f of this.firms) this.planFirm(f);
@@ -547,7 +550,7 @@ export class Economy {
         const entitled = Math.min(1, Math.max(0, 2 * (1 - h.income / avgWage)));
         this.payBenefit(h, "housing", p.housingBenefit * entitled * this.rentFor(h, avgWage));
       }
-      this.payBenefit(h, "child", p.childBenefit * avgWage * h.children.length);
+      if (this.systems.lifeStages) this.payBenefit(h, "child", p.childBenefit * avgWage * h.children.length);
     }
   }
 
@@ -1214,13 +1217,26 @@ export class Economy {
 
   /** Switch whole parts of the model on or off, from this month on. */
   setSystems(update: Partial<Systems>): void {
-    for (const { id, name, off } of systemDefs) {
+    for (const { id, name, off, incomeTax } of systemDefs) {
       const on = update[id];
       if (on === undefined || on === this.systems[id]) continue;
       this.systems[id] = on;
       if (id === "banks") this.banking.setCompeting(on);
       if (id === "shadow" && !on) this.shadow.stop();
+      if (id === "lifeStages") this.setLifeStages(on);
+      if (incomeTax) this.policy.incomeTax = Math.min(0.6, Math.max(0, this.policy.incomeTax + (on ? incomeTax : -incomeTax)));
       this.log(on ? `${name} switched on.` : `${name} switched off. ${off}`);
+    }
+  }
+
+  /** Everyone keeps their age, children and home while life stages are off, and picks up where they were. */
+  private setLifeStages(on: boolean): void {
+    const { pensionAge, illnessRate, childSpending, rentLevel } = this.configured;
+    Object.assign(this.structural, on ? { pensionAge, illnessRate, childSpending, rentLevel } : WITHOUT_LIFE_STAGES);
+    for (const h of this.households) {
+      h.sick = false;
+      h.rent = 0;
+      if (h.employer !== null && isRetired(h, this.structural)) this.fire(this.firms[h.employer], h);
     }
   }
 

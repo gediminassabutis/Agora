@@ -2,6 +2,7 @@ import type { GovernmentMode, PolicyConfig } from "./config.ts";
 import type { Economy, MacroSnapshot } from "./economy.ts";
 import { inWorkforce } from "./people.ts";
 import { Rng } from "./rng.ts";
+import { adjustIncomeTax, incomeTaxSaved, type Systems } from "./systems.ts";
 
 /**
  * Politics: what voters think of the government, elections, and (optionally)
@@ -105,6 +106,12 @@ export const parties: Record<PartyId, Party> = {
   },
 };
 
+/** What a party would do given which parts of the model are on: it doesn't tax for things that don't exist. */
+export function platformWith(id: PartyId, systems: Systems): Platform {
+  const { platform } = parties[id];
+  return { ...platform, incomeTax: adjustIncomeTax(platform.incomeTax, systems) };
+}
+
 export function otherParty(id: PartyId): PartyId {
   return id === "fairness" ? "enterprise" : "fairness";
 }
@@ -151,10 +158,14 @@ function generosity(p: Platform): number {
   return (0.5 * (p.benefitReplacement - 0.5)) / 0.2 + 0.5 * rest + p.basicIncome / 0.2;
 }
 
-/** The levers of a live policy, with the minimum wage measured against today's average wage offer. */
-export function platformOf(p: PolicyConfig, avgWageOffer: number): Platform {
+/**
+ * The levers of a live policy, ready to compare with the parties' platforms: the
+ * minimum wage is measured against today's average wage offer, and income tax as
+ * it would be with every system on.
+ */
+export function platformOf(p: PolicyConfig, avgWageOffer: number, systems: Systems): Platform {
   return {
-    incomeTax: p.incomeTax,
+    incomeTax: p.incomeTax + incomeTaxSaved(systems),
     corporateTax: p.corporateTax,
     govSpendingShare: p.govSpendingShare,
     benefitReplacement: p.benefitReplacement,
@@ -227,7 +238,7 @@ export class Politics {
     this.stance = "platform";
     if (mode === "parties") {
       // The party whose ideas are closest to today's policies forms the government.
-      const here = policyPosition(platformOf(e.policy, e.averageWageOffer()));
+      const here = policyPosition(platformOf(e.policy, e.averageWageOffer(), e.systems));
       const pick: PartyId =
         party ??
         (Math.abs(here - policyPosition(parties.fairness.platform)) <= Math.abs(here - policyPosition(parties.enterprise.platform))
@@ -253,7 +264,7 @@ export class Politics {
   /** The party challenging the government: the other party, or for "you" the party least like your policies. */
   challenger(e: Economy): PartyId {
     if (this.incumbent !== "you") return otherParty(this.incumbent);
-    const here = policyPosition(platformOf(e.policy, e.averageWageOffer()));
+    const here = policyPosition(platformOf(e.policy, e.averageWageOffer(), e.systems));
     return here <= 0 ? "enterprise" : "fairness";
   }
 
@@ -376,7 +387,7 @@ export class Politics {
     // You are judged on the policies you have set; a party on what it stands for.
     const govPos =
       this.incumbent === "you"
-        ? policyPosition(platformOf(e.policy, e.averageWageOffer()))
+        ? policyPosition(platformOf(e.policy, e.averageWageOffer(), e.systems))
         : policyPosition(parties[this.incumbent].platform);
     const chalPos = policyPosition(parties[challenger].platform);
     const fairPos = policyPosition(parties.fairness.platform);
@@ -427,7 +438,7 @@ export class Politics {
     if (this.incumbent === "you") return;
     const party = parties[this.incumbent];
     const p = e.policy;
-    const t: Platform = { ...party.platform };
+    const t = platformWith(this.incumbent, e.systems);
 
     // Decide what to react to. Each reaction starts at one threshold and stops at a
     // lower one, and lasts at least six months, so the government doesn't flip-flop.
