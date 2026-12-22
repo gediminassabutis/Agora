@@ -1,6 +1,6 @@
 # Agora
 
-An agent-based economics simulator that goes from micro to macro. A thousand households, sixty firms, a bank, a government and a central bank each follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
+An agent-based economics simulator that goes from micro to macro. A thousand households, sixty firms, five competing banks, a government and a central bank each follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
 
 Everything runs in the browser. There is no server.
 
@@ -23,12 +23,13 @@ For everyone:
   - **Two parties, chosen by voters**: the left-leaning Fairness Party and the right-leaning Enterprise Party take turns. Each moves the levers gradually toward its own platform, spends more in a slump, cuts back when debt passes its limit, trims spending when inflation runs hot, and hands out tax cuts when it trails in the polls before an election.
   - Untick **Independent central bank** and the governing party leans on the central bank to keep rates low, hardest in the 18 months before a vote: a boom before the election, higher inflation after (the political business cycle).
   - Voting is agent-based: each household judges the government on its own job and real income, on unemployment, inflation and growth, and on how close each side's policies are to its own views (richer households lean towards lower taxes, the unemployed towards more support). The **Public mood** chart and **Approval** tile show the polls, and the story panel explains who governs, what they're doing and why.
-- **Change policy live**: income and corporate tax, a tax-free allowance, a wealth tax on larger savings, a basic income for everyone, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements and loan spreads.
+- **Change policy live**: income and corporate tax, a tax-free allowance, a wealth tax on larger savings, a basic income for everyone, government spending, unemployment benefits, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements, loan spreads and how much households may borrow.
 - **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
 - **Zoom in on one firm or household**: click a row in the firm or household table, a dot in the firm chart, or look one up by number. A side panel shows how that agent is doing in plain words and in charts tracked month by month, and lets you change it while the economy runs:
   - a firm's productivity, a fixed markup or a fixed wage offer (untick to hand the decision back to the firm), a cash grant or levy, or forgiving its bank debt; jump from a firm to any of its workers;
-  - a household's skill, how much it spends compared with normal, whether it wants to work, quitting its job, or a cash grant or levy; jump from a household to its employer or usual shop.
+  - a household's skill, how much it spends compared with normal, whether it wants to work, quitting its job, a cash grant or levy, or forgiving its bank debt; jump from a household to its employer or usual shop.
   Every change is logged in the timeline, and grants and levies come from and go to the government's account, so the books still balance. A household here is one person.
+- **Compare the banks**: a table of every bank's customers, savings, loans, rates and health. They undercut each other for customers, charge more after losses, and can fail.
 - **Look inside**: the wealth distribution and Lorenz curve, every firm's size and price, the largest employers, and a sample of individual households you can follow over time.
 - **Export** every monthly indicator as CSV.
 
@@ -37,13 +38,14 @@ For everyone:
 One step is one month:
 
 1. **Central bank** sets the policy rate with a smoothed Taylor rule and a zero lower bound.
-2. **Firms plan** production from adaptive sales expectations and an inventory target, adjust wage offers (expected inflation, productivity trend, a Phillips-curve slack term, and pressure from unfilled vacancies) and borrow if they can't cover the wage bill. Banks lend subject to a capital requirement and a leverage cap.
+2. **Firms plan** production from adaptive sales expectations and an inventory target, adjust wage offers (expected inflation, productivity trend, a Phillips-curve slack term, and pressure from unfilled vacancies) and borrow if they can't cover the wage bill. Banks lend subject to a capital requirement, a leverage cap, a limit on how much one customer may owe (25% of the bank's capital), and refuse firms that owe far more than they own.
 3. **Labour market**: layoffs (capped per month), natural separations, and search. Unemployed households apply to a few firms and take the best offer above a reservation wage that decays with time out of work. Some employed workers search on the job.
 4. **Production and wages**: output = labour (skill-weighted) × productivity. Wages are taxed; the unemployed get benefits.
-5. **Interest**: on firm loans, household and firm deposits, and government debt.
-6. **Goods market**: households spend out of smoothed income and wealth, damped by the real interest rate and scaled by confidence. Each visits a few firms and buys from the cheapest first. The government buys its share. Firms invest, more when busy and when real borrowing costs are low, and investment raises their productivity.
+5. **Banks and interest**: interest on loans, deposits and government debt; households repay part of their loans. A household out of work holds on to its savings, and after three missed payments the loan is written off and it can't borrow for five years.
+6. **Goods market**: households spend out of smoothed income and wealth, damped by the real interest rate and scaled by confidence. Each visits a few firms and buys from the cheapest first. Now and then a household in work makes a big purchase and borrows what its savings don't cover, less often when real rates are high or confidence is low. The government buys its share. Firms invest, more when busy and when real borrowing costs are low, and investment raises their productivity.
 7. **Books**: corporate tax, loan repayment, dividends to owners (ownership is heavily skewed, which drives wealth inequality). Prices are a markup over unit labour cost; the markup rises when a firm sells out and falls when stock piles up, with competition pulling it toward a normal level.
 8. **Exit and entry**: insolvent or idle firms go bankrupt; the bank writes off what it can't recover; investors fund a replacement firm.
+9. **Bank competition** (`banking.ts`): each customer has one bank for savings and loans. Banks with a small share undercut on rates, banks short of capital or nursing losses charge more, and a few customers each month move to a better rate, refinancing their loan. A bank with no capital left fails: the government covers the hole, rivals take over the customers and a new bank opens.
 
 Money only moves through a single `pay` function, so the model is stock-flow consistent: the sum of every balance stays exactly constant, and government debt is the mirror image of private savings. The test suite checks this.
 
@@ -61,7 +63,7 @@ npm run build      # static site in dist/
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `politics.ts` voters, elections and the two parties.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `politics.ts` voters, elections and the two parties.
 - `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household.
 - `tests/`: Vitest suites.
 
@@ -79,5 +81,6 @@ Until the secret exists the deploy step is skipped and CI only runs the tests an
 ## Limitations and ideas
 
 - Calibration is illustrative, not estimated. Expect visible business cycles, and some seeds run hotter than others.
-- Credit plays a modest role: firms are mostly self-financing, so the credit-crunch shock bites less than in real crises.
-- Natural next steps: housing and mortgages, multiple sectors with an input–output table, international trade and exchange rates, households with age and retirement, saved scenarios and side-by-side comparisons, and moving the simulation into a Web Worker for much larger populations.
+- A credit crunch cuts investment and household borrowing clearly, but output only a little: the central bank cuts rates quickly, and no bank failure spreads to the others because banks don't lend to each other.
+- What a household buys on credit isn't counted as wealth, so the wealth charts show savings only, before debts.
+- Natural next steps: housing and mortgages, lending between banks, multiple sectors with an input–output table, international trade and exchange rates, households with age and retirement, saved scenarios and side-by-side comparisons, and moving the simulation into a Web Worker for much larger populations.

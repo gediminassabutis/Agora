@@ -4,7 +4,15 @@
  * economy is constant: a stock-flow consistency check the tests enforce.
  */
 
-export interface Household {
+/** Anyone who banks: one bank holds both their savings and any loan. */
+export interface Borrower {
+  /** Index of their bank. */
+  bank: number;
+  /** What they owe it. */
+  loan: number;
+}
+
+export interface Household extends Borrower {
   id: number;
   cash: number;
   /** Labour efficiency: output and wage scale with it. */
@@ -27,14 +35,19 @@ export interface Household {
   spendingFactor: number;
   /** If false the household won't look for or accept a job (e.g. retired or studying). */
   seeksWork: boolean;
+  /** Loan principal repaid this month. */
+  debtPayment: number;
+  /** Months in a row it has fallen behind on its loan. */
+  missedPayments: number;
+  /** Months left before banks will lend to it again after a default. */
+  creditBan: number;
 }
 
-export interface Firm {
+export interface Firm extends Borrower {
   id: number;
   /** Unique counter: replaces the id-slot on entry so the UI can tell firms apart. */
   generation: number;
   cash: number;
-  loan: number;
   price: number;
   /** Price over unit labour cost, minus one. Adjusted by how well goods sell. */
   markup: number;
@@ -68,12 +81,26 @@ export interface Firm {
 }
 
 export interface Bank {
+  id: number;
+  name: string;
+  /** Reserves minus customers' deposits, so it is normally negative for a bank that lends. */
   cash: number;
-  /** Sum of outstanding firm loans (the bank's claim on firms). */
-  loanBook: number;
+  /** Outstanding loans to firms. */
+  firmLoans: number;
+  /** Outstanding loans to households. */
+  householdLoans: number;
+  /** Annual loan rate relative to the economy-wide spread (0 = the normal spread). */
+  spread: number;
+  /** How far its savings rate sits below the policy rate (annual). */
+  depositMargin: number;
+  /** Smoothed share of loans lost per year. */
+  lossRate: number;
   /** Loan losses this month. */
   writeOffs: number;
+  /** Net interest earned this month, before loan losses. */
   profit: number;
+  /** Months since it opened. */
+  age: number;
 }
 
 export interface Government {
@@ -83,6 +110,8 @@ export interface Government {
   benefits: number;
   purchases: number;
   interest: number;
+  /** Cost of protecting savers when banks failed. */
+  bailouts: number;
 }
 
 export interface CentralBank {
@@ -99,5 +128,5 @@ export function firmNetWorth(f: Firm): number {
 }
 
 export function bankEquity(b: Bank): number {
-  return b.cash + b.loanBook;
+  return b.cash + b.firmLoans + b.householdLoans;
 }

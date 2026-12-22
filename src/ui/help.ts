@@ -22,9 +22,11 @@ export const sliderHelp: Record<string, string> = {
   minimumWagePct:
     "The lowest pay a firm may offer, compared with today's average wage. It lifts the lowest pay, but if set too high firms may hire fewer people.",
   capitalRequirement:
-    "How much of its own money a bank must put up for every loan it makes. Higher makes banks safer, but they lend less to businesses.",
+    "How much of its own money a bank must put up for every loan it makes. Higher makes banks safer, but they lend less to firms and households. A bank whose losses use up all its capital fails.",
   loanSpread:
-    "The extra interest banks charge businesses on top of the central bank's rate. Higher makes it more expensive for firms to borrow and grow.",
+    "The extra interest banks charge on top of the central bank's rate. This sets the average: each bank goes a little above or below it to win customers or rebuild its capital, and households pay 3 points more than firms. Higher makes borrowing more expensive for everyone.",
+  householdLoanLimit:
+    "The most banks will lend a household, compared with its income over a year. People borrow for big purchases like a car, or to get through a rough patch. A higher limit means more spending now but more debt to repay later, and more people who can't pay if they lose their job. None means households can't borrow at all.",
   taxFreeAllowance:
     "Pay below this amount each month is not taxed, measured against an average pay packet. It makes tax fairer for low earners (they keep more of each pound), but the government collects less unless the tax rate rises.",
   wealthTax:
@@ -62,7 +64,7 @@ export function shockHelp(k: number): Record<string, string> {
     productivityBoom: `A new invention makes every worker ${Math.round(10 * k)}% more productive overnight.`,
     supplyShock: `Like an oil price spike: making goods suddenly takes ${Math.round(12 * k)}% more effort, so costs and prices go up.`,
     helicopterMoney: "The government hands every household a one-off cash gift worth half a month's average pay.",
-    creditCrunch: "Banks suddenly become very cautious and charge more, so firms struggle to borrow.",
+    creditCrunch: "Banks suddenly become very cautious and charge more, so firms and households struggle to borrow.",
     confidenceCrash: `Households get scared about the future and cut their spending by ${Math.round(15 * k)}%.`,
     confidenceRestore: "Households stop worrying and go back to spending normally.",
   };
@@ -94,5 +96,5 @@ export const chartHelp: Record<string, string> = {
   "Government debt": "What the government owes, compared with a year's output. It grows when spending is higher than tax income.",
   Inequality: "How unevenly wealth and income are shared. Higher numbers mean a bigger gap between rich and poor.",
   "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
-  "Bank lending to firms": "How much firms have borrowed from the bank. Lending booms often come before a crash.",
+  "Bank lending": "What firms (blue) and households (orange) owe the banks. Borrowing lifts spending today, but has to be repaid out of tomorrow's income, so lending booms often come before a crash.",
 };

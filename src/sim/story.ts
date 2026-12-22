@@ -45,8 +45,8 @@ function shortEvent(text: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1).split(/[:.,](?:\s|$)/)[0];
 }
 
-/** A governing party's routine reactions don't reset the story's starting point; elections and your changes do. */
-const isRoutine = (text: string) => text.startsWith("Government: ");
+/** A governing party's routine reactions and bank failures don't reset the story's starting point; elections and your changes do. */
+const isRoutine = (text: string) => /^(Government|Bank failure): /.test(text);
 
 export function tellStory(e: Economy): Story {
   const h = e.history;
@@ -56,8 +56,8 @@ export function tellStory(e: Economy): Story {
   const newest = e.events[e.events.length - 1];
 
   if (newest && newest.month === now) {
-    const text = newest.text.replace(/^(Scenario started|Politics|Government|Election): /, "");
-    const byYou = !/^(Government|Election): /.test(newest.text);
+    const text = newest.text.replace(/^(Scenario started|Politics|Government|Election|Bank failure): /, "");
+    const byYou = !/^(Government|Election|Bank failure): /.test(newest.text);
     return {
       headline: "Something just changed",
       tone: "calm",
@@ -245,7 +245,7 @@ export function tellStory(e: Economy): Story {
   const bust = h.filter((s) => s.month > from && s.month < now).reduce((a, s) => a + s.bankruptcies, 0);
   if (bust >= 3) {
     sentences.push(
-      `${bust} firms went bust in ${months} months. Their workers lost their jobs and the bank wrote off what they owed.`,
+      `${bust} firms went bust in ${months} months. Their workers lost their jobs and their banks wrote off what they owed.`,
     );
   }
   if (loans < -0.15) {
@@ -256,6 +256,24 @@ export function tellStory(e: Economy): Story {
     );
   } else if (loans > 0.25) {
     sentences.push(`Bank lending to firms grew by ${pct(loans, 0)}. Credit booms like this often come before a bust.`);
+  }
+
+  const people = change(before.householdLoans, after.householdLoans);
+  if (people < -0.12) {
+    sentences.push(`Households owe the banks ${pct(-people, 0)} less than before: they are paying off debt rather than taking on new loans, which holds back spending.`);
+  } else if (people > 0.2) {
+    sentences.push(
+      `Households owe the banks ${people > 1 ? `${(people + 1).toFixed(1)} times what they did` : `${pct(people, 0)} more than before`}. Borrowing lifts spending now, but it has to be repaid later.`,
+    );
+  }
+  const since = h.filter((s) => s.month > from && s.month <= now);
+  const defaults = since.reduce((a, s) => a + s.householdDefaults, 0);
+  if (defaults >= 5) sentences.push(`${defaults} households couldn't keep up with their loans, most often after losing a job, and their banks took the loss.`);
+  const failed = since.reduce((a, s) => a + s.bankFailures, 0);
+  if (failed > 0) {
+    sentences.push(
+      `${failed === 1 ? "A bank" : `${failed} banks`} failed after losing too much on bad loans. Savers were protected by the government, and rivals took over the customers.`,
+    );
   }
 
   // ---- politics
