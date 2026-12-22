@@ -25,7 +25,7 @@ export interface Household extends Borrower {
   monthsUnemployed: number;
   /** Smoothed disposable income, drives consumption. */
   expectedIncome: number;
-  /** Disposable income received this month. */
+  /** Disposable income received this month, after tax, loan interest and rent. */
   income: number;
   /** Nominal spending this month. */
   consumption: number;
@@ -41,6 +41,18 @@ export interface Household extends Borrower {
   missedPayments: number;
   /** Months left before banks will lend to it again after a default. */
   creditBan: number;
+  /** Age in months. */
+  age: number;
+  /** Ages in months of the children at home. */
+  children: number[];
+  /** Rents its home rather than owning it. */
+  renter: boolean;
+  /** Too ill to work this month. */
+  sick: boolean;
+  /** Rent paid this month. */
+  rent: number;
+  /** Benefits of every kind received this month. */
+  benefits: number;
 }
 
 export interface Firm extends Borrower {
@@ -103,11 +115,19 @@ export interface Bank {
   age: number;
 }
 
+export type BenefitKind = "unemployment" | "basicIncome" | "pension" | "child" | "housing" | "sickness";
+
+export function noBenefits(): Record<BenefitKind, number> {
+  return { unemployment: 0, basicIncome: 0, pension: 0, child: 0, housing: 0, sickness: 0 };
+}
+
 export interface Government {
   /** Negative cash = government debt. */
   cash: number;
   taxes: number;
+  /** Benefits paid this month, all kinds together. */
   benefits: number;
+  benefitsByKind: Record<BenefitKind, number>;
   purchases: number;
   interest: number;
   /** Cost of protecting savers when banks failed. */

@@ -94,9 +94,14 @@
         </section>
         <section id="fiscal-section" data-view="country">
           <h2>Fiscal policy</h2>
-          <p class="section-help">What the government taxes and spends, and how it shares money out.</p>
+          <p class="section-help">What the government taxes and spends.</p>
           <p id="fiscal-locked" class="locked-note" hidden></p>
           <div id="fiscal"></div>
+        </section>
+        <section id="benefits-section" data-view="country">
+          <h2>Benefits for households</h2>
+          <p class="section-help">Who the government supports, and how much. Taxes and borrowing pay for it.</p>
+          <div id="benefits"></div>
         </section>
         <section id="trade-section" data-view="country">
           <h2>Trade</h2>
@@ -194,10 +199,12 @@
           <div class="explainer-body">
             <p>Each simulated month runs these steps in order. Nothing is solved top-down: GDP, inflation and unemployment are measured afterwards from what the agents did.</p>
             <ol>
+              <li><b>Life.</b> Everyone gets a month older. Some have children, fall ill, recover or retire at 67. When someone dies, a 20-year-old takes their place and inherits what is left after debts.</li>
               <li><b>Central bank</b> sets the policy rate with a Taylor rule: higher when inflation is above target, lower when unemployment is above its natural rate. It can't go below zero.</li>
               <li><b>Firms plan.</b> Each firm forecasts its sales from recent experience, decides how much labour it needs, adjusts its wage offer (more if it couldn't fill jobs, less if overstaffed, plus expected inflation and productivity growth) and borrows from a bank if it can't cover the wage bill.</li>
               <li><b>Labour market.</b> Firms lay off surplus workers. Unemployed households apply to a few firms and take the best offer above their reservation wage, which falls the longer they are out of work. Some employed workers also look for better pay.</li>
-              <li><b>Production and pay.</b> Output is labour times productivity. Wages are taxed. The unemployed receive benefits.</li>
+              <li><b>Production and pay.</b> Output is labour times productivity. Wages are taxed. Anyone off sick makes nothing and isn't paid by their firm.</li>
+              <li><b>Benefits and rent.</b> People over 67 get a pension, parents child benefit, workers off sick sickness benefit, and the unemployed unemployment benefit. Tenants pay rent to the people who own the firms, who own the homes too, and those on low incomes with little saved get help with it.</li>
               <li><b>Banks and interest.</b> Firms and households pay interest on loans and earn it on savings; the government pays interest on its debt. Five banks each set their own rates, and customers shop around and move to better ones. A bank must back its loans with its own capital, and can't lend too much to any one customer. Households repay part of their loan each month; after three missed payments the bank takes the loss and nobody lends to them for five years.</li>
               <li><b>Goods market.</b> Each household spends part of its income and wealth (less when real interest rates are high or confidence is low), visiting a few firms and buying from the cheapest first. Now and then a household in work wants something big, like a car, and borrows what its savings don't cover. Part of the weekly shop goes to firms in other countries, more when their goods are cheap after the exchange rate and any tariff. The government buys its share at home. Firms buy investment goods from each other, more when busy and when borrowing is cheap. Investment raises their productivity.</li>
               <li><b>Firms close the books.</b> They pay corporate tax, repay loans and pay dividends to owners. Prices are set as a markup over unit labour cost; the markup rises when goods sell out and falls when stock piles up, and competition pulls it back toward normal.</li>

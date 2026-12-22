@@ -97,6 +97,20 @@ export interface StructuralConfig {
   creditBanMonths: number;
   /** Monthly chance a customer compares their bank with a rival. */
   bankSwitchRate: number;
+  /** Age (years) at which people stop working and draw a pension. */
+  pensionAge: number;
+  /** Monthly chance that someone aged 22 to 42 has a child. */
+  birthRate: number;
+  /** Extra a household spends per child, relative to the same household without. */
+  childSpending: number;
+  /** Share of households that rent their home. */
+  renterShare: number;
+  /** Monthly rent as a share of the average wage, plus 15% for each child. */
+  rentLevel: number;
+  /** Average monthly chance that someone of working age falls ill. */
+  illnessRate: number;
+  /** Monthly chance that someone ill recovers. */
+  recoveryRate: number;
 }
 
 export interface PolicyConfig {
@@ -136,6 +150,14 @@ export interface PolicyConfig {
   wealthTax: number;
   /** Monthly payment to every household, as a share of the average wage (0 = none). */
   basicIncome: number;
+  /** Monthly state pension, as a share of the average wage. */
+  pension: number;
+  /** Monthly payment for each child, as a share of the average wage. */
+  childBenefit: number;
+  /** Share of the rent covered for tenants on low incomes with little saved. */
+  housingBenefit: number;
+  /** Paid to workers too ill to work, as a share of their usual pay. */
+  sicknessBenefit: number;
   /** Tax on goods bought from other countries, on top of their price (0 = none). */
   importTariff: number;
   /**
@@ -207,10 +229,17 @@ export const defaultStructural: StructuralConfig = {
   repaymentCushion: 2.5,
   creditBanMonths: 60,
   bankSwitchRate: 0.03,
+  pensionAge: 67,
+  birthRate: 0.0035,
+  childSpending: 0.05,
+  renterShare: 0.35,
+  rentLevel: 0.25,
+  illnessRate: 0.006,
+  recoveryRate: 0.25,
 };
 
 export const defaultPolicy: PolicyConfig = {
-  incomeTax: 0.2,
+  incomeTax: 0.34,
   corporateTax: 0.2,
   benefitReplacement: 0.5,
   govSpendingShare: 0.22,
@@ -230,6 +259,10 @@ export const defaultPolicy: PolicyConfig = {
   taxFreeAllowance: 0,
   wealthTax: 0,
   basicIncome: 0,
+  pension: 0.35,
+  childBenefit: 0.05,
+  housingBenefit: 0.5,
+  sicknessBenefit: 0.5,
   importTariff: 0,
   government: "you",
   independentCentralBank: true,

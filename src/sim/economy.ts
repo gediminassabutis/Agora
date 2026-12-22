@@ -1,14 +1,17 @@
 import {
+  type BenefitKind,
   type CentralBank,
   type Firm,
   type Government,
   type Household,
+  noBenefits,
 } from "./agents.ts";
 import { Banking } from "./banking.ts";
 import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
+import { ADULT_AGE, inWorkforce, isRetired, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare } from "./people.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
-import { gini, mean, topShare } from "./stats.ts";
+import { gini, mean, median, topShare } from "./stats.ts";
 
 /** One month of aggregate (macro) indicators, all derived from agent states. */
 export interface MacroSnapshot {
@@ -21,6 +24,7 @@ export interface MacroSnapshot {
   priceLevel: number;
   /** Year-on-year change in the price level. */
   inflation: number;
+  /** Share of the workforce without a job. Pensioners don't count. */
   unemployment: number;
   /** Annual policy rate. */
   policyRate: number;
@@ -77,6 +81,22 @@ export interface MacroSnapshot {
   foreignDebtToGdp: number;
   /** Strength of the currency against the other countries' (1 = at month 0, higher = stronger). */
   currency: number;
+  /** Government spending on each benefit this month. */
+  unemploymentBenefits: number;
+  basicIncomes: number;
+  pensions: number;
+  childBenefits: number;
+  housingBenefits: number;
+  sicknessBenefits: number;
+  /** Share of people (children included) living on less than 60% of the typical income, after rent and allowing for family size. */
+  poverty: number;
+  /** The same for children and for pensioners. */
+  childPoverty: number;
+  pensionerPoverty: number;
+  /** Share of adults past the pension age. */
+  retiredShare: number;
+  /** Share of people in work who are off sick. */
+  sickShare: number;
 }
 
 /**
@@ -102,6 +122,11 @@ export interface HouseholdEdit {
   skill?: number;
   spendingFactor?: number;
   seeksWork?: boolean;
+  /** In years. */
+  age?: number;
+  /** Number of children at home. */
+  children?: number;
+  renter?: boolean;
 }
 
 /** Settings the inspector can change on one firm. Omitted fields stay as they are. */
@@ -152,13 +177,14 @@ export class Economy {
 
   /** Own random stream: who wants a big purchase doesn't disturb the rest of the model's luck. */
   private readonly bigPurchaseRng: Rng;
+  /** Own random stream for births, deaths and illness. */
+  private readonly lifeRng: Rng;
   private firmGeneration = 0;
   private bankruptciesThisMonth = 0;
   /** Monthly expected inflation, partially anchored to the target. */
   private expectedInflation: number;
   /** Credibility of the inflation target (0..1). */
   private readonly credibility = 0.6;
-  private readonly totalSkill: number;
   private trendProductivity: number;
   private initialCashTotal = 0;
   private trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
@@ -172,15 +198,15 @@ export class Economy {
     this.policy = { ...config.policy };
     this.rng = new Rng(this.structural.seed);
     this.bigPurchaseRng = new Rng((this.structural.seed ^ 0x2f0b4c47) >>> 0);
+    this.lifeRng = new Rng((this.structural.seed ^ 0x11fe_c1c1) >>> 0);
     this.expectedInflation = this.policy.inflationTarget / 12;
     this.trendProductivity = this.structural.initialProductivity;
-    this.government = { cash: 0, taxes: 0, benefits: 0, purchases: 0, interest: 0, bailouts: 0 };
+    this.government = { cash: 0, taxes: 0, benefits: 0, benefitsByKind: noBenefits(), purchases: 0, interest: 0, bailouts: 0 };
     this.centralBank = { rate: this.policy.neutralRate + this.policy.inflationTarget };
 
     this.banking = new Banking(this, 0.1 * this.structural.firms * this.structural.initialFirmCash * 2);
     this.createAgents();
     this.politics = new Politics(this.structural.seed, this.structural.households, this.policy.government, this.policy.electionEvery);
-    this.totalSkill = this.households.reduce((s, h) => s + h.skill, 0);
     this.initialCashTotal = this.totalCash();
     this.history.push(this.snapshot(0, 0, 0, 0, 0, 0));
 
@@ -210,6 +236,7 @@ export class Economy {
     for (let i = 0; i < s.households; i++) {
       const own = r.lognormal(1, s.ownershipSigma);
       ownershipTotal += own;
+      const age = randomAge(this.lifeRng);
       this.households.push({
         id: i,
         cash: s.initialHouseholdCash * r.lognormal(1, 0.5),
@@ -229,14 +256,22 @@ export class Economy {
         debtPayment: 0,
         missedPayments: 0,
         creditBan: 0,
+        age,
+        children: randomChildren(age, s, this.lifeRng),
+        renter: false,
+        sick: false,
+        rent: 0,
+        benefits: 0,
       });
+      const h = this.households[i];
+      h.renter = randomRenter(h.skill, s, this.lifeRng);
     }
     for (const h of this.households) h.ownership /= ownershipTotal;
 
     for (let i = 0; i < s.firms; i++) this.firms.push(this.newFirm(i, s.initialFirmCash));
 
     // Start near full employment: deal workers out round-robin, leaving ~5% unemployed.
-    const order = r.shuffle(this.households.map((h) => h.id));
+    const order = r.shuffle(this.households.filter((h) => inWorkforce(h, s)).map((h) => h.id));
     const employedCount = Math.round(order.length * 0.95);
     for (let k = 0; k < employedCount; k++) {
       const h = this.households[order[k]];
@@ -363,14 +398,19 @@ export class Economy {
     const gov = this.government;
     this.trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
     gov.taxes = gov.benefits = gov.purchases = gov.interest = gov.bailouts = 0;
+    gov.benefitsByKind = noBenefits();
     for (const h of this.households) {
       h.income = 0;
       h.consumption = 0;
+      h.benefits = 0;
     }
 
     this.setPolicyRate(prev);
     this.updateExpectations();
     const avgWagePrev = prev.avgWage > 0 ? prev.avgWage : s.initialWage;
+
+    // 0. A month of life: birthdays, births, illness, retirement and death.
+    this.life(avgWagePrev);
 
     // 1. Firms plan production and wages, and secure financing.
     for (const f of this.firms) this.planFirm(f);
@@ -382,12 +422,15 @@ export class Economy {
     let wagesPaid = 0;
     const allowance = p.taxFreeAllowance * avgWagePrev;
     for (const f of this.firms) {
-      f.output = f.labour * f.productivity;
+      let absent = 0;
+      for (const id of f.workers) if (this.households[id].sick) absent += this.households[id].skill;
+      f.output = Math.max(0, f.labour - absent) * f.productivity;
       f.inventory = f.inventory * 0.98 + f.output;
       f.wageBill = 0;
       const unpaid: Household[] = [];
       for (const id of f.workers) {
         const h = this.households[id];
+        if (h.sick) continue; // off sick: the government steps in, below
         const gross = f.wageOffer * h.skill;
         const paid = this.pay(f, h, gross);
         if (paid < gross * 0.5) unpaid.push(h);
@@ -403,25 +446,9 @@ export class Economy {
       for (const h of unpaid) this.fire(f, h);
     }
 
-    // 4. Unemployment benefits.
-    const benefit = p.benefitReplacement * avgWagePrev;
-    for (const h of this.households) {
-      if (h.employer === null) {
-        this.pay(gov, h, benefit, true);
-        gov.benefits += benefit;
-        h.income += benefit;
-        h.monthsUnemployed++;
-      }
-    }
-    // Basic income: the same payment to everyone, in or out of work.
-    if (p.basicIncome > 0) {
-      const ubi = p.basicIncome * avgWagePrev;
-      for (const h of this.households) {
-        this.pay(gov, h, ubi, true);
-        gov.benefits += ubi;
-        h.income += ubi;
-      }
-    }
+    // 4. Benefits, then rent.
+    this.payBenefits(avgWagePrev);
+    this.payRents(avgWagePrev);
 
     // 5. Interest on savings, loans and government debt; households repay their loans.
     this.banking.settle(avgWagePrev, [this.external]);
@@ -432,6 +459,85 @@ export class Economy {
       f.revenue = 0;
     }
     this.flows = { avgWagePrev, wages: wagesPaid, households: 0, government: 0, investment: 0 };
+  }
+
+  /** Ageing, children and illness, and what follows for jobs, homes and savings. */
+  private life(avgWage: number): void {
+    const s = this.structural;
+    for (const h of this.households) {
+      const event = liveOneMonth(h, s, this.lifeRng);
+      if (event === null) continue;
+      if (h.employer !== null) this.fire(this.firms[h.employer], h);
+      if (event === "died") this.succeed(h, avgWage);
+    }
+  }
+
+  /**
+   * Someone dies. Their savings pay off what they owe (the bank loses the
+   * rest) and a 20-year-old heir takes over what is left, shares included.
+   */
+  private succeed(h: Household, avgWage: number): void {
+    const s = this.structural;
+    const r = this.lifeRng;
+    if (h.loan > 0) {
+      this.banking.repayHousehold(h, h.loan);
+      this.banking.writeOffHousehold(h);
+    }
+    h.age = ADULT_AGE * 12;
+    h.children = [];
+    h.sick = false;
+    h.skill = r.lognormal(1, s.skillSigma);
+    h.renter = randomRenter(h.skill, s, r);
+    h.wage = 0.8 * avgWage * h.skill;
+    h.expectedIncome = 0.6 * avgWage;
+    h.monthsUnemployed = 0;
+    h.missedPayments = 0;
+    h.creditBan = 0;
+    h.spendingFactor = 1;
+    h.seeksWork = true;
+  }
+
+  private payBenefit(h: Household, kind: BenefitKind, amount: number): void {
+    const paid = this.pay(this.government, h, amount, true);
+    this.government.benefits += paid;
+    this.government.benefitsByKind[kind] += paid;
+    h.benefits += paid;
+    h.income += paid;
+  }
+
+  private payBenefits(avgWage: number): void {
+    const p = this.policy;
+    const s = this.structural;
+    for (const h of this.households) {
+      if (isRetired(h, s)) this.payBenefit(h, "pension", p.pension * avgWage);
+      else if (h.employer === null) {
+        this.payBenefit(h, "unemployment", p.benefitReplacement * avgWage);
+        h.monthsUnemployed++;
+      } else if (h.sick) this.payBenefit(h, "sickness", p.sicknessBenefit * h.wage);
+      // Basic income: the same payment to everyone, in or out of work.
+      this.payBenefit(h, "basicIncome", p.basicIncome * avgWage);
+      // Help with rent goes to tenants with less than six months' average pay
+      // saved: in full up to half the average wage, shrinking to nothing at the average.
+      if (h.renter && h.cash < 6 * avgWage) {
+        const entitled = Math.min(1, Math.max(0, 2 * (1 - h.income / avgWage)));
+        this.payBenefit(h, "housing", p.housingBenefit * entitled * this.rentFor(h, avgWage));
+      }
+      this.payBenefit(h, "child", p.childBenefit * avgWage * h.children.length);
+    }
+  }
+
+  private rentFor(h: Household, avgWage: number): number {
+    return this.structural.rentLevel * avgWage * (1 + 0.15 * h.children.length);
+  }
+
+  /** Tenants pay what they can. The homes belong to the people who own the firms, who are taxed on the rent. */
+  private payRents(avgWage: number): void {
+    const landlords = { cash: 0 };
+    for (const h of this.households) {
+      h.rent = h.renter ? this.pay(h, landlords, this.rentFor(h, avgWage)) : 0;
+      h.income -= h.rent;
+    }
+    this.distributeDividends(landlords);
   }
 
   /**
@@ -593,7 +699,7 @@ export class Economy {
     // Job seekers: the unemployed plus a few employed workers looking around.
     const seekers: Household[] = [];
     for (const h of this.households) {
-      if (!h.seeksWork) continue;
+      if (h.sick || !inWorkforce(h, s)) continue;
       if (h.employer === null || r.chance(s.quitRate)) seekers.push(h);
     }
     r.shuffle(seekers);
@@ -697,6 +803,7 @@ export class Economy {
       const desired =
         h.spendingFactor *
         p.confidence *
+        (1 + s.childSpending * h.children.length) *
         (s.mpcIncome * rateEffect * Math.max(0, h.expectedIncome - h.debtPayment) + s.mpcWealth * Math.max(0, h.cash));
       // Short of cash this month: borrow the difference if the bank agrees.
       if (desired > h.cash) this.banking.lendToHousehold(h, desired - Math.max(0, h.cash));
@@ -740,7 +847,10 @@ export class Economy {
   }
 
   private potentialOutput(): number {
-    return this.trendProductivity * this.totalSkill * (1 - this.policy.naturalUnemployment);
+    const s = this.structural;
+    let skill = 0;
+    for (const h of this.households) if (!isRetired(h, s)) skill += h.skill;
+    return this.trendProductivity * skill * (1 - this.policy.naturalUnemployment) * (1 - usualSickShare(s));
   }
 
   private governmentPurchases(prev: MacroSnapshot): { units: number; spent: number } {
@@ -919,6 +1029,24 @@ export class Economy {
       h.seeksWork = edit.seeksWork;
       if (!h.seeksWork && h.employer !== null) this.fire(this.firms[h.employer], h);
       changes.push(h.seeksWork ? "looks for work again" : "stops working");
+    }
+    if (edit.age !== undefined && edit.age >= ADULT_AGE && edit.age !== Math.floor(h.age / 12)) {
+      h.age = Math.round(edit.age * 12);
+      if (isRetired(h, this.structural)) {
+        h.sick = false;
+        if (h.employer !== null) this.fire(this.firms[h.employer], h);
+      }
+      changes.push(`is now ${Math.floor(h.age / 12)} years old`);
+    }
+    if (edit.children !== undefined && edit.children !== h.children.length) {
+      const n = Math.min(MAX_CHILDREN, Math.max(0, Math.round(edit.children)));
+      // New arrivals are babies; the oldest leave first.
+      h.children = [...h.children.sort((a, b) => a - b).slice(0, n), ...new Array<number>(Math.max(0, n - h.children.length)).fill(0)];
+      changes.push(n === 0 ? "has no children at home" : `has ${n} ${n === 1 ? "child" : "children"} at home`);
+    }
+    if (edit.renter !== undefined && edit.renter !== h.renter) {
+      h.renter = edit.renter;
+      changes.push(h.renter ? "rents their home" : "owns their home");
     }
     if (changes.length > 0) this.log(`Household #${h.id}: ${changes.join(", ")}.`);
   }
@@ -1107,9 +1235,12 @@ export class Economy {
     const boughtUnits = soldUnits - t.exportUnits + t.importUnits;
     if (t.importUnits > 0 && boughtUnits > 0) priceLevel = (revenue - t.exports + t.imports + t.tariffs) / boughtUnits;
 
-    const employed = hh.filter((h) => h.employer !== null);
-    const unemployment = 1 - employed.length / hh.length;
-    const avgWage = month === 0 ? this.structural.initialWage * mean(hh.map((h) => h.skill)) : employed.length > 0 ? wagesPaid / employed.length : 0;
+    const s = this.structural;
+    const workingAge = hh.filter((x) => !isRetired(x, s));
+    const employed = workingAge.filter((x) => x.employer !== null);
+    const atWork = employed.filter((x) => !x.sick);
+    const unemployment = 1 - employed.length / Math.max(1, workingAge.length);
+    const avgWage = month === 0 ? s.initialWage * mean(hh.map((x) => x.skill)) : atWork.length > 0 ? wagesPaid / atWork.length : 0;
 
     const h = this.history;
     const yearAgo = h.length >= 12 ? h[h.length - 12].priceLevel : h.length > 0 ? h[0].priceLevel : priceLevel;
@@ -1162,6 +1293,45 @@ export class Economy {
       unionTransfers: nominalGdp > 0 ? t.transfers / nominalGdp : 0,
       foreignDebtToGdp: month === 0 ? 0 : this.external.cash / Math.max(1e-9, 12 * nominalGdp),
       currency: this.currency,
+      unemploymentBenefits: gov.benefitsByKind.unemployment,
+      basicIncomes: gov.benefitsByKind.basicIncome,
+      pensions: gov.benefitsByKind.pension,
+      childBenefits: gov.benefitsByKind.child,
+      housingBenefits: gov.benefitsByKind.housing,
+      sicknessBenefits: gov.benefitsByKind.sickness,
+      ...this.povertyRates(month === 0),
+      retiredShare: 1 - workingAge.length / hh.length,
+      sickShare: employed.length > 0 ? 1 - atWork.length / employed.length : 0,
+    };
+  }
+
+  /** Income after tax and rent, adjusted for the number of mouths to feed. */
+  livingStandard(h: Household): number {
+    return h.income / needs(h);
+  }
+
+  /** Below this living standard a household counts as poor: 60% of the typical one. */
+  povertyLine(): number {
+    return 0.6 * median(this.households.map((h) => this.livingStandard(h)));
+  }
+
+  private povertyRates(noIncomesYet: boolean): { poverty: number; childPoverty: number; pensionerPoverty: number } {
+    if (noIncomesYet) return { poverty: 0, childPoverty: 0, pensionerPoverty: 0 };
+    const line = this.povertyLine();
+    const all = { adults: 0, children: 0, pensioners: 0 };
+    const poor = { adults: 0, children: 0, pensioners: 0 };
+    for (const h of this.households) {
+      const groups = this.livingStandard(h) < line ? [all, poor] : [all];
+      for (const g of groups) {
+        g.adults++;
+        g.children += h.children.length;
+        if (isRetired(h, this.structural)) g.pensioners++;
+      }
+    }
+    return {
+      poverty: (poor.adults + poor.children) / (all.adults + all.children),
+      childPoverty: poor.children / Math.max(1, all.children),
+      pensionerPoverty: poor.pensioners / Math.max(1, all.pensioners),
     };
   }
 }

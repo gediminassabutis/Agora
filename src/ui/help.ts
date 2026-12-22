@@ -11,6 +11,14 @@ export const sliderHelp: Record<string, string> = {
     "How much the government buys (think schools, roads, hospitals), compared with everything the economy can make. More spending means more sales and jobs, but more borrowing unless taxes rise too.",
   benefitReplacement:
     "What someone out of work receives each month, compared with an average pay packet. 50% means half the average wage. Higher benefits soften job losses but cost the government more.",
+  pension:
+    "What everyone aged 67 and over receives each month, compared with an average pay packet. About one adult in four or five is retired here, so this is the most expensive benefit. A higher pension keeps older people out of poverty but needs higher taxes or more borrowing.",
+  childBenefit:
+    "Paid every month for each child under 18, whatever the parents earn. A child adds to what a household needs, so this mostly cuts child poverty.",
+  housingBenefit:
+    "How much of the rent the government covers for tenants on low incomes. The full share goes to those on up to half the average wage, shrinking to nothing at the average wage, and only to people with less than six months' average pay saved.",
+  sicknessBenefit:
+    "What workers get while they are too ill to work, compared with their usual pay. Their employer keeps the job open but doesn't pay them. At None they live on savings until they recover.",
   inflationTarget:
     "How fast the central bank wants prices to rise each year. Most real central banks aim for 2%.",
   taylorInflationWeight:
@@ -32,7 +40,7 @@ export const sliderHelp: Record<string, string> = {
   wealthTax:
     "A yearly tax on savings above three months of average pay, so only the best-off savers pay it. Most of the gap between rich and poor in this model comes from who owns the firms, so this narrows it only a little.",
   basicIncome:
-    "A payment every household gets each month, in work or not, compared with an average pay packet. It gives everyone a floor and narrows the income gap, but it is expensive, and more spending also means more profit for the people who own firms.",
+    "A payment every adult gets each month, in work or not, compared with an average pay packet. It gives everyone a floor and narrows the income gap, but it is expensive, and more spending also means more profit for the people who own firms.",
   importTariff:
     "A tax added to the price of everything bought from other countries. It pushes people towards home-made goods and brings in some tax, but shoppers pay more, and other governments may hit back with tariffs on what you sell them.",
   openness:
@@ -88,13 +96,15 @@ export const kpiHelp: Record<string, string> = {
   "GDP growth":
     "GDP is the total amount of goods the economy makes. Growth compares the last year with the year before: positive means the economy is getting bigger.",
   Inflation: "How much prices have gone up over the past year. A little (around 2%) is normal; a lot means your money buys less.",
-  Unemployment: "The share of people who want a job but don't have one.",
+  Unemployment: "The share of people of working age who don't have a job. Pensioners don't count, and neither does being off sick.",
   "Policy rate":
     "The interest rate set by the central bank. It feeds into every loan and savings account: higher rates cool the economy, lower rates heat it up.",
   "Debt / GDP":
     "Everything the government owes, compared with one year of the economy's output. It rises whenever the government spends more than it collects in tax.",
   "Trade balance":
     "What the country sells abroad minus what it buys, compared with everything it makes. Above zero is a surplus, below zero a deficit.",
+  Poverty:
+    "The share of people, children included, in households living on less than 60% of the typical income. It counts what is left after tax and rent, and allows for children: each one adds 30% to what a household needs.",
   Approval:
     "The share of people who would vote for whoever governs if there were an election today. Each household judges on its own job and income, on how the country is doing, and on whether the government's ideas match its own views. Above 50% means the government would win.",
   "Wealth Gini":
@@ -115,6 +125,10 @@ export const chartHelp: Record<string, string> = {
     "Goods sold to other countries (exports) and bought from them (imports). They depend on prices, the exchange rate, tariffs, and how well the other countries are doing.",
   "Exchange rate":
     "What this country's money is worth against the others', starting at 100. Stronger makes imports cheaper but exports harder to sell. Fast-rising prices weaken it; high interest rates strengthen it.",
+  Benefits:
+    "What each group of benefits costs, compared with everything the economy makes. Pensions are steady, while unemployment benefit jumps in a slump.",
+  Poverty:
+    "Who is struggling. Try moving one benefit at a time: the pension mostly moves the pensioner line and child benefit the children line. Because poverty is measured against the typical income, it can fall in a slump if everyone gets poorer together.",
   "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
   "Bank lending": "What firms (blue) and households (orange) owe the banks. Borrowing lifts spending today, but has to be repaid out of tomorrow's income, so lending booms often come before a crash.",
 };

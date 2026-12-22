@@ -1,5 +1,6 @@
 import type { GovernmentMode, PolicyConfig } from "./config.ts";
 import type { Economy, MacroSnapshot } from "./economy.ts";
+import { inWorkforce } from "./people.ts";
 import { Rng } from "./rng.ts";
 
 /**
@@ -31,6 +32,10 @@ export interface Platform {
   taxFreeAllowance: number;
   wealthTax: number;
   basicIncome: number;
+  pension: number;
+  childBenefit: number;
+  housingBenefit: number;
+  sicknessBenefit: number;
   importTariff: number;
 }
 
@@ -55,7 +60,7 @@ export const parties: Record<PartyId, Party> = {
     pitch:
       "Higher taxes on profits and the well-off, more public spending, better benefits, a minimum wage and a tax-free allowance for low earners.",
     platform: {
-      incomeTax: 0.23,
+      incomeTax: 0.38,
       corporateTax: 0.24,
       govSpendingShare: 0.25,
       benefitReplacement: 0.58,
@@ -63,6 +68,10 @@ export const parties: Record<PartyId, Party> = {
       taxFreeAllowance: 0.15,
       wealthTax: 0.005,
       basicIncome: 0,
+      pension: 0.38,
+      childBenefit: 0.07,
+      housingBenefit: 0.65,
+      sicknessBenefit: 0.6,
       importTariff: 0.04,
     },
     debtLimit: 1.2,
@@ -74,7 +83,7 @@ export const parties: Record<PartyId, Party> = {
     leaning: "right",
     pitch: "Lower taxes on pay and profits, a smaller state, leaner benefits and no minimum wage, so firms keep more and hire.",
     platform: {
-      incomeTax: 0.15,
+      incomeTax: 0.29,
       corporateTax: 0.12,
       govSpendingShare: 0.17,
       benefitReplacement: 0.35,
@@ -82,6 +91,10 @@ export const parties: Record<PartyId, Party> = {
       taxFreeAllowance: 0,
       wealthTax: 0,
       basicIncome: 0,
+      pension: 0.32,
+      childBenefit: 0.03,
+      housingBenefit: 0.35,
+      sicknessBenefit: 0.4,
       importTariff: 0.01,
     },
     debtLimit: 0.7,
@@ -119,13 +132,20 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  */
 export function policyPosition(p: Platform): number {
   const left = [
-    clamp(((p.incomeTax - 0.2) / 0.1 + (p.corporateTax - 0.2) / 0.1) / 2, -1, 1),
+    clamp(((p.incomeTax - 0.34) / 0.1 + (p.corporateTax - 0.2) / 0.1) / 2, -1, 1),
     clamp((p.govSpendingShare - 0.22) / 0.06, -1, 1),
-    clamp((p.benefitReplacement - 0.5) / 0.2 + p.basicIncome / 0.2, -1, 1),
+    clamp(generosity(p), -1, 1),
     clamp(p.minimumWagePct / 0.6, -1, 1),
     clamp((p.taxFreeAllowance / 0.4 + p.wealthTax / 0.015) / 2, -1, 1),
   ];
   return -left.reduce((a, x) => a + x, 0) / left.length;
+}
+
+/** How generous benefits are compared with the usual ones (0): half unemployment benefit, half the rest, plus any basic income. */
+function generosity(p: Platform): number {
+  const others = [(p.pension - 0.35) / 0.1, (p.childBenefit - 0.05) / 0.05, (p.housingBenefit - 0.5) / 0.4, (p.sicknessBenefit - 0.5) / 0.3];
+  const rest = others.reduce((a, x) => a + clamp(x, -1.5, 1.5), 0) / others.length;
+  return (0.5 * (p.benefitReplacement - 0.5)) / 0.2 + 0.5 * rest + p.basicIncome / 0.2;
 }
 
 /** The levers of a live policy, with the minimum wage measured against today's average wage offer. */
@@ -139,6 +159,10 @@ export function platformOf(p: PolicyConfig, avgWageOffer: number): Platform {
     taxFreeAllowance: p.taxFreeAllowance,
     wealthTax: p.wealthTax,
     basicIncome: p.basicIncome,
+    pension: p.pension,
+    childBenefit: p.childBenefit,
+    housingBenefit: p.housingBenefit,
+    sicknessBenefit: p.sicknessBenefit,
     importTariff: p.importTariff,
   };
 }
@@ -360,7 +384,7 @@ export class Politics {
     let backFair = 0;
     for (const h of hh) {
       const i = h.id;
-      const unemployed = h.employer === null && h.seeksWork;
+      const unemployed = h.employer === null && inWorkforce(h, e.structural);
       const ideology = this.baseIdeology[i] + 0.6 * (rank[i] - 0.5) - (unemployed ? 0.15 : 0);
       const better = this.slowIncome[i] > 0 ? this.fastIncome[i] / this.slowIncome[i] - 1 : 0;
       const personal = (unemployed ? -0.4 : 0) + 1.5 * clamp(better, -0.3, 0.3);
@@ -452,6 +476,10 @@ export class Politics {
       taxFreeAllowance: clamp(move(p.taxFreeAllowance, t.taxFreeAllowance), 0, 1),
       wealthTax: clamp(move(p.wealthTax, t.wealthTax), 0, 0.05),
       basicIncome: clamp(move(p.basicIncome, t.basicIncome), 0, 0.5),
+      pension: clamp(move(p.pension, t.pension), 0, 1),
+      childBenefit: clamp(move(p.childBenefit, t.childBenefit), 0, 0.5),
+      housingBenefit: clamp(move(p.housingBenefit, t.housingBenefit), 0, 1),
+      sicknessBenefit: clamp(move(p.sicknessBenefit, t.sicknessBenefit), 0, 1),
       importTariff: clamp(move(p.importTariff, t.importTariff), 0, 1),
     });
   }
