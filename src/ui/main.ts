@@ -6,6 +6,7 @@ import { parties, type PartyId } from "../sim/politics.ts";
 import { isRetired } from "../sim/people.ts";
 import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type WorldScenario, worldScenarios } from "../sim/scenarios.ts";
 import { lorenz } from "../sim/stats.ts";
+import { allSystems, systemDefs, type SystemId, type Systems } from "../sim/systems.ts";
 import { tellStory } from "../sim/story.ts";
 import { type Union, World } from "../sim/world.ts";
 import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
@@ -49,7 +50,21 @@ function savedMode(): ModelMode {
 
 let mode: ModelMode = savedMode();
 
-let world = new World({ seed: 42, structural: modelModes[mode] });
+const SYSTEMS_KEY = "agora.systems";
+
+/** Parts of the model left switched off last time. Anything new or unreadable counts as on. */
+function savedSystems(): Systems {
+  const systems = allSystems(true);
+  try {
+    const saved = JSON.parse(localStorage.getItem(SYSTEMS_KEY) ?? "{}");
+    for (const { id } of systemDefs) if (saved?.[id] === false) systems[id] = false;
+  } catch {
+    // Storage unavailable: everything stays on.
+  }
+  return systems;
+}
+
+let world = new World({ seed: 42, structural: modelModes[mode], systems: savedSystems() });
 /** The country on screen. In the world view, the one last looked at. */
 let selectedCountry = 0;
 let economy: Economy = world.home;
@@ -78,6 +93,8 @@ interface SliderDef {
   ruleOnly?: boolean;
   /** Set by the governing party when parties run the government. */
   govControlled?: boolean;
+  /** Shown only while this part of the model is switched on. */
+  system?: SystemId;
 }
 
 const noneOr = (f: (v: number) => string) => (v: number) => (v === 0 ? "None" : f(v));
@@ -109,7 +126,7 @@ const markets: SliderDef[] = [
   { key: "minimumWagePct", label: "Minimum wage", min: 0, max: 1.3, step: 0.05, format: (v) => (v === 0 ? "None" : `${Math.round(v * 100)}% of avg`), help: "Set relative to today's average wage, then fixed in money terms.", govControlled: true },
   { key: "capitalRequirement", label: "Bank capital requirement", min: 0.02, max: 0.4, step: 0.01, format: pct0, help: "Equity banks must hold per loan. Higher = safer but less credit." },
   { key: "loanSpread", label: "Loan spread", min: 0, max: 0.1, step: 0.0025, format: pct1, help: "What banks charge firms above the policy rate, on average." },
-  { key: "householdLoanLimit", label: "Household loan limit", min: 0, max: 1.5, step: 0.1, format: noneOr(pct0), help: "Most a household may owe, compared with its yearly income." },
+  { key: "householdLoanLimit", label: "Household loan limit", min: 0, max: 1.5, step: 0.1, format: noneOr(pct0), help: "Most a household may owe, compared with its yearly income.", system: "householdLoans" },
   { key: "confidence", label: "Household confidence", min: 0.7, max: 1.2, step: 0.01, format: (v) => v.toFixed(2), help: "Multiplies how much households want to spend." },
 ];
 
@@ -135,6 +152,7 @@ function buildSliders(container: HTMLElement, defs: SliderDef[]): void {
     if (d.manualOnly) wrap.dataset.manualOnly = "1";
     if (d.ruleOnly) wrap.dataset.ruleOnly = "1";
     if (d.govControlled) wrap.dataset.govControlled = "1";
+    if (d.system) wrap.dataset.system = d.system;
     const value = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
     const help = sliderHelp[d.key];
     wrap.innerHTML = `<span class="slider-head"><span>${d.label}${help ? tipIcon(help, d.label) : ""}</span><output>${d.format(value)}</output></span>
@@ -173,12 +191,15 @@ function applySlider(d: SliderDef, v: number): void {
   renderEvents();
 }
 
+/** The minimum wage as a share of today's average pay, to the nearest slider step. */
+function minimumWageShare(e: Economy): number {
+  const avg = e.averageWageOffer();
+  return avg > 0 ? Math.round((e.policy.minimumWage / avg) * 20) / 20 : 0;
+}
+
 function syncSlidersFromPolicy(): void {
   // A governing party moves the minimum wage with average pay, so read it back as a share.
-  if (economy.policy.government === "parties") {
-    const avg = avgWageOffer();
-    minimumWagePct = avg > 0 ? Math.round((economy.policy.minimumWage / avg) * 20) / 20 : 0;
-  }
+  if (economy.partyGoverns) minimumWagePct = minimumWageShare(economy);
   for (const defs of [fiscal, benefits, trade, monetary, markets]) {
     for (const d of defs) {
       const input = sliderInputs.get(d.key)!;
@@ -195,7 +216,7 @@ function syncSlidersFromPolicy(): void {
 
 /** When parties run the government, their sliders are read-only and follow what the party does. */
 function updateGovLock(): void {
-  const locked = economy.policy.government === "parties";
+  const locked = economy.partyGoverns;
   document.querySelectorAll<HTMLElement>("[data-gov-controlled]").forEach((el) => {
     el.classList.toggle("locked", locked);
     el.querySelector("input")!.disabled = locked;
@@ -204,7 +225,7 @@ function updateGovLock(): void {
   note.hidden = !locked;
   const inc = economy.politics.incumbent;
   if (locked && inc !== "you") {
-    note.textContent = `The ${parties[inc].name} sets these, the benefits, the import tariff and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
+    note.textContent = `The ${parties[inc].name} sets these, the benefits${economy.systems.countries ? ", the import tariff" : ""} and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
   }
 }
 
@@ -232,7 +253,9 @@ interface MacroChartDef {
   format: (v: number) => string;
   tipFormat?: (v: number) => string;
   includeZero?: boolean;
-  series: Array<{ label: string; color: string; get: (s: MacroSnapshot, e: Economy) => number; dashed?: boolean; smooth?: number }>;
+  /** Shown only while this part of the model is switched on. */
+  system?: SystemId;
+  series: Array<{ label: string; color: string; get: (s: MacroSnapshot, e: Economy) => number; dashed?: boolean; smooth?: number; system?: SystemId }>;
 }
 
 const macroDefs: MacroChartDef[] = [
@@ -275,6 +298,7 @@ const macroDefs: MacroChartDef[] = [
   },
   {
     title: "Trade with other countries",
+    system: "countries",
     subtitle: "Goods sold abroad and bought from abroad each month (3-month average).",
     format: num,
     includeZero: true,
@@ -285,6 +309,7 @@ const macroDefs: MacroChartDef[] = [
   },
   {
     title: "Exchange rate",
+    system: "countries",
     subtitle: "Value of the currency against the others (100 = month 0).",
     format: (v) => v.toFixed(0),
     tipFormat: (v) => v.toFixed(1),
@@ -338,6 +363,7 @@ const macroDefs: MacroChartDef[] = [
   },
   {
     title: "Public mood",
+    system: "politics",
     subtitle: "Who would back the government, and the left-right split, in polls each month.",
     format: (v) => pct(v, 0),
     includeZero: true,
@@ -349,12 +375,12 @@ const macroDefs: MacroChartDef[] = [
   },
   {
     title: "Bank lending",
-    subtitle: "What firms and households owe the banks. Credit booms tend to come before busts.",
+    subtitle: "What is owed to the banks. Credit booms tend to come before busts.",
     format: num,
     includeZero: true,
     series: [
       { label: "Firms", color: "--series-1", get: (s) => s.firmLoans },
-      { label: "Households", color: "--series-2", get: (s) => s.householdLoans },
+      { label: "Households", color: "--series-2", get: (s) => s.householdLoans, system: "householdLoans" },
     ],
   },
 ];
@@ -378,6 +404,7 @@ function buildMacroCharts(): void {
   for (const def of macroDefs) {
     const fig = document.createElement("figure");
     fig.className = "card";
+    if (def.system) fig.dataset.system = def.system;
     const help = chartHelp[def.title];
     fig.innerHTML = `<figcaption><h3>${def.title}${help ? tipIcon(help, def.title) : ""}</h3><p>${def.subtitle}</p>${def.series.length > 1 ? '<div class="legend"></div>' : ""}</figcaption><div class="plot"><canvas></canvas></div>`;
     grid.appendChild(fig);
@@ -426,19 +453,19 @@ function renderKpis(): void {
   const gdpNow = avg("realGdp", n - 12, n);
   const gdpPrev = n >= 24 ? avg("realGdp", n - 24, n - 12) : NaN;
   const growth = gdpNow / gdpPrev - 1;
-  const tiles: Array<{ label: string; value: string; note: string }> = [
+  const tiles: Array<{ label: string; value: string; note: string; system?: SystemId }> = [
     { label: "GDP growth", value: Number.isFinite(growth) ? pct(growth) : "–", note: "last 12 months vs. the 12 before" },
     { label: "Inflation", value: pct(s.inflation), note: `target ${pct(economy.policy.inflationTarget)}` },
     { label: "Unemployment", value: pct(s.unemployment), note: `${economy.households.filter((x) => x.employer === null && !isRetired(x, economy.structural)).length} people` },
     { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.sharedRate !== null ? `shared by the ${world.unionOf(selectedCountry)?.name}` : economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
     { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: `deficit ${pct(avg("deficitToGdp", n - 12, n))} of GDP` },
-    { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP" },
+    { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP", system: "countries" },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
     { label: "Poverty", value: pct(avg("poverty", n - 3, n)), note: `children ${pct(avg("childPoverty", n - 3, n), 0)}, pensioners ${pct(avg("pensionerPoverty", n - 3, n), 0)}` },
-    { label: "Approval", value: pct(s.approval, 0), note: approvalNote() },
+    { label: "Approval", value: pct(s.approval, 0), note: approvalNote(), system: "politics" },
   ];
   $("kpis").innerHTML = tiles
-    .map((t) => `<div class="kpi"><span class="kpi-label">${t.label}${kpiHelp[t.label] ? tipIcon(kpiHelp[t.label], t.label) : ""}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
+    .map((t) => `<div class="kpi"${t.system ? ` data-system="${t.system}"` : ""}><span class="kpi-label">${t.label}${kpiHelp[t.label] ? tipIcon(kpiHelp[t.label], t.label) : ""}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
     .join("");
 }
 
@@ -566,8 +593,10 @@ function visibleHistory(): MacroSnapshot[] {
 
 function renderMacro(): void {
   const h = visibleHistory();
+  const on = (system?: SystemId) => !system || economy.systems[system];
   for (const { def, chart } of macroCharts) {
-    const series: Series[] = def.series.map((sd) => ({
+    if (!on(def.system)) continue;
+    const series: Series[] = def.series.filter((sd) => on(sd.system)).map((sd) => ({
       label: sd.label,
       color: sd.color,
       dashed: sd.dashed,
@@ -609,7 +638,7 @@ function renderMicro(): void {
     "</tbody>";
 
   $("household-table").innerHTML =
-    `<thead><tr><th>Household</th><th>Age</th><th>Children</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Benefits</th><th>Rent</th><th>Income after rent</th><th>Spending</th><th>Savings</th><th>Debt</th><th>Owns</th></tr></thead><tbody>` +
+    `<thead><tr><th>Household</th><th>Age</th><th>Children</th><th>Skill</th><th>Status</th><th>Monthly wage</th><th>Benefits</th><th>Rent</th><th>Income after rent</th><th>Spending</th><th>Savings</th><th data-system="householdLoans">Debt</th><th>Owns</th></tr></thead><tbody>` +
     shownHouseholds()
       .map((id) => {
         const x = economy.households[id];
@@ -621,7 +650,7 @@ function renderMicro(): void {
             : x.sick
               ? `<span class="badge">Off sick from firm #${economy.firms[x.employer].generation}</span>`
               : `<span class="badge ok">At firm #${economy.firms[x.employer].generation}</span>`;
-        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${Math.floor(x.age / 12)}</td><td>${x.children.length || "–"}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null || x.sick ? "–" : num(x.wage)}</td><td>${x.benefits > 0 ? num(x.benefits) : "–"}</td><td>${x.renter ? num(x.rent) : "–"}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td>${num(x.loan)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
+        return `<tr class="clickable${selected("household", x.id) ? " selected" : ""}" data-hh="${x.id}" tabindex="0" title="Zoom in on household #${x.id}"><td>#${x.id}</td><td>${Math.floor(x.age / 12)}</td><td>${x.children.length || "–"}</td><td>${x.skill.toFixed(2)}</td><td>${status}</td><td>${x.employer === null || x.sick ? "–" : num(x.wage)}</td><td>${x.benefits > 0 ? num(x.benefits) : "–"}</td><td>${x.renter ? num(x.rent) : "–"}</td><td>${num(x.income)}</td><td>${num(x.consumption)}</td><td>${num(x.cash)}</td><td data-system="householdLoans">${num(x.loan)}</td><td>${pct(x.ownership, 2)} of firms</td></tr>`;
       })
       .join("") +
     "</tbody>";
@@ -639,7 +668,7 @@ function renderBanks(): void {
     customers[f.bank].savings += f.cash;
   }
   $("bank-table").innerHTML =
-    `<thead><tr><th>Bank</th><th>Age</th><th>People</th><th>Firms</th><th>Savings</th><th>Firm loans</th><th>Household loans</th><th>Firm rate</th><th>Household rate</th><th>Savings rate</th><th>Capital / loans</th><th>Health</th></tr></thead><tbody>` +
+    `<thead><tr><th>Bank</th><th>Age</th><th>People</th><th>Firms</th><th>Savings</th><th>Firm loans</th><th data-system="householdLoans">Household loans</th><th>Firm rate</th><th data-system="householdLoans">Household rate</th><th>Savings rate</th><th>Capital / loans</th><th>Health</th></tr></thead><tbody>` +
     banking.banks
       .map((b, i) => {
         const loans = b.firmLoans + b.householdLoans;
@@ -652,7 +681,7 @@ function renderBanks(): void {
               : `<span class="badge ok">Healthy</span>`;
         const c = customers[i];
         const capital = !Number.isFinite(ratio) ? "–" : ratio > 2 ? "over 200%" : pct(ratio, 0);
-        return `<tr><td>${b.name}</td><td>${Math.floor(b.age / 12)}y</td><td>${c.households}</td><td>${c.firms}</td><td>${num(c.savings)}</td><td>${num(b.firmLoans)}</td><td>${num(b.householdLoans)}</td><td>${pct(banking.firmRate(b))}</td><td>${pct(banking.householdRate(b))}</td><td>${pct(banking.depositRate(b))}</td><td>${capital}</td><td>${health}</td></tr>`;
+        return `<tr><td>${b.name}</td><td>${Math.floor(b.age / 12)}y</td><td>${c.households}</td><td>${c.firms}</td><td>${num(c.savings)}</td><td>${num(b.firmLoans)}</td><td data-system="householdLoans">${num(b.householdLoans)}</td><td>${pct(banking.firmRate(b))}</td><td data-system="householdLoans">${pct(banking.householdRate(b))}</td><td>${pct(banking.depositRate(b))}</td><td>${capital}</td><td>${health}</td></tr>`;
       })
       .join("") +
     "</tbody>";
@@ -932,14 +961,16 @@ function render(): void {
   renderCountryBar();
   $("shock-help").textContent = worldView
     ? "Sudden surprises that hit every country at once."
-    : `Sudden surprises that hit ${world.countries[selectedCountry].def.name} only. In the World view they hit every country.`;
+    : !world.systems.countries
+      ? "Sudden surprises that hit the economy."
+      : `Sudden surprises that hit ${world.countries[selectedCountry].def.name} only. In the World view they hit every country.`;
   if (worldView) {
     renderUnions();
     view.render(scenarioBanner());
     return;
   }
   // A governing party (or an election you lost) changes policy by itself.
-  if (economy.policy.government === "parties") syncSlidersFromPolicy();
+  if (economy.partyGoverns) syncSlidersFromPolicy();
   else updateGovLock();
   renderPolitics();
   renderTradeStatus();
@@ -997,7 +1028,7 @@ function currentSeed(): number {
 /** Fresh world with default policies, two normal years, then the scenario, then play three years. */
 function startScenario(sc: WorldScenario): void {
   setRunning(false);
-  world = new World({ seed: currentSeed(), structural: modelModes[mode] });
+  world = new World({ seed: currentSeed(), structural: modelModes[mode], systems: world.systems });
   minimumWagePcts = world.countries.map(() => 0);
   for (let i = 0; i < SCENARIO_LEAD_IN; i++) world.step();
   sc.apply(world);
@@ -1014,7 +1045,14 @@ function startScenario(sc: WorldScenario): void {
 const allScenarios: WorldScenario[] = [...scenarios.map((sc) => ({ ...sc, apply: (w: World) => sc.apply(w.home) })), ...worldScenarios];
 
 function buildScenarios(): void {
+  const missing = (sc: WorldScenario) => (sc.needs ?? []).filter((id) => !world.systems[id]);
+  const hidden = allScenarios.filter((sc) => missing(sc).length > 0);
+  const note = $("scenarios-hidden");
+  note.hidden = hidden.length === 0;
+  const names = systemDefs.filter((d) => hidden.some((sc) => missing(sc).includes(d.id))).map((d) => d.name);
+  note.textContent = `${hidden.length} more need ${names.join(" or ")} switched on.`;
   $("scenarios").innerHTML = allScenarios
+    .filter((sc) => !hidden.includes(sc))
     .map(
       (sc) =>
         `<button type="button" data-scenario="${sc.id}" data-tip="${escapeAttr(sc.intro(modelModes[mode].shockScale ?? 1))}"><b>${sc.title}</b><span>${sc.summary}</span></button>`,
@@ -1023,6 +1061,69 @@ function buildScenarios(): void {
   document.querySelectorAll<HTMLButtonElement>("[data-scenario]").forEach((b) =>
     b.addEventListener("click", () => startScenario(allScenarios.find((s) => s.id === b.dataset.scenario)!)),
   );
+}
+
+// ------------------------------------------------------------ switching parts of the model on and off
+
+/**
+ * Anything marked `data-system="x"` is on screen only while system x is on,
+ * and `data-system-off="x"` only while it is off. Works for HTML drawn later too.
+ */
+function installSystemRules(): void {
+  const sheet = new CSSStyleSheet();
+  for (const { id } of systemDefs) {
+    sheet.insertRule(`body.off-${id} [data-system="${id}"], body:not(.off-${id}) [data-system-off="${id}"] { display: none !important; }`);
+  }
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}
+
+function buildSystems(): void {
+  $("systems").innerHTML = systemDefs
+    .map(
+      (d) =>
+        `<div class="system"><label><input type="checkbox" role="switch" data-switch="${d.id}" /><span><b>${d.name}</b><small>${d.summary}</small></span></label>${tipIcon(`When off: ${d.off}`, d.name)}</div>`,
+    )
+    .join("");
+  $("systems").addEventListener("change", (ev) => {
+    const box = ev.target as HTMLInputElement;
+    if (box.dataset.switch) switchSystems({ [box.dataset.switch]: box.checked });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-systems-all]").forEach((b) =>
+    b.addEventListener("click", () => switchSystems(allSystems(b.dataset.systemsAll === "on"))),
+  );
+  syncSystems();
+}
+
+/** Make the page match which parts of the model are on. */
+function syncSystems(): void {
+  const { systems } = world;
+  for (const { id } of systemDefs) {
+    document.body.classList.toggle(`off-${id}`, !systems[id]);
+    document.querySelector<HTMLInputElement>(`[data-switch="${id}"]`)!.checked = systems[id];
+  }
+  buildScenarios();
+}
+
+function switchSystems(update: Partial<Systems>): void {
+  // Parties hand over the minimum wage as they left it.
+  minimumWagePcts[selectedCountry] = minimumWagePct;
+  minimumWagePcts = world.countries.map(({ economy: e }, i) => (e.partyGoverns ? minimumWageShare(e) : minimumWagePcts[i]));
+  minimumWagePct = minimumWagePcts[selectedCountry];
+  world.setSystems(update);
+  try {
+    localStorage.setItem(SYSTEMS_KEY, JSON.stringify(world.systems));
+  } catch {
+    // Not remembered between visits, but still applies now.
+  }
+  if (activeScenario?.needs?.some((id) => !world.systems[id])) activeScenario = null;
+  syncSystems();
+  // Without other countries there is only home to look at.
+  if (!world.systems.countries && (worldView || selectedCountry !== 0)) {
+    selectCountry(0);
+    return;
+  }
+  syncSlidersFromPolicy();
+  render();
 }
 
 // ------------------------------------------------------------ help: tooltips and tour
@@ -1046,15 +1147,21 @@ function attachControlTips(): void {
   });
 }
 
-const tourSteps: TourStep[] = [
+const tourSteps: Array<TourStep & { system?: SystemId }> = [
   {
     title: "Welcome to Agora",
-    text: "This is a pretend world: four countries full of households, firms and rival banks going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
+    text: "This is a pretend world full of households, firms and rival banks going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
   },
   {
     target: "#country-bar",
+    system: "countries",
     title: "One world, four countries",
     text: "You start in <b>Arcadia</b>, which you run. The other three have their own economies, money and elections, and they trade with you and each other. Click a country to look inside it, or <b>World</b> to compare them and join countries into unions.",
+  },
+  {
+    target: "#systems-section",
+    title: "Keep it as simple as you like",
+    text: "Switch whole parts of the model off to study one thing at a time. <b>Just the basics</b> leaves one country with households, firms, a bank, a government and a central bank. Add the rest back when you want it.",
   },
   {
     target: "#scenario-section",
@@ -1083,6 +1190,7 @@ const tourSteps: TourStep[] = [
   },
   {
     target: "#politics-section",
+    system: "politics",
     title: "Bring in politics",
     text: "By default you run the country. Switch <b>Who runs the government</b> to let voters sack you at elections, or to hand power to two parties that take turns. Every household votes on its own job, income and views, and the winners change the sliders themselves.",
   },
@@ -1111,7 +1219,7 @@ function openTour(): void {
   setRunning(false);
   // Most stops are on a country's page.
   if (worldView) selectCountry(selectedCountry);
-  startTour(tourSteps);
+  startTour(tourSteps.filter((s) => !s.system || world.systems[s.system]));
 }
 
 function pickHouseholds(): void {
@@ -1136,6 +1244,7 @@ function reset(): void {
     policies: world.countries.map(({ economy: e }) => ({ ...e.policy })),
     minimumWagePcts,
     unions: world.unions.map((u) => ({ ...u })),
+    systems: world.systems,
   });
   worldReplaced(selectedCountry);
   render();
@@ -1223,7 +1332,8 @@ function wireZoom(): void {
 
 function boot(): void {
   installTips();
-  buildScenarios();
+  installSystemRules();
+  buildSystems();
   buildSliders($("fiscal"), fiscal);
   buildSliders($("benefits"), benefits);
   buildSliders($("trade"), trade);

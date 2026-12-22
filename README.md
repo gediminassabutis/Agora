@@ -12,6 +12,7 @@ New to economics? The dashboard is built to be picked up without any background:
 - **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom, Austerity, a left-leaning or right-leaning government taking power, and politicians taking control of interest rates before an election. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
+- **Switch whole systems on or off**: under "What's included", turn off other countries, politics, competing banks or household loans to study one thing at a time, or press **Just the basics** to switch them all off. It works in the middle of a run, hides everything that belongs to the system, and is remembered for your next visit. Everything starts switched on.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
 
 For everyone:
@@ -86,7 +87,7 @@ npm run build      # static site in dist/
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `politics.ts` voters, elections and the two parties; `world.ts` the countries, trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `systems.ts` the parts of the model that can be switched off, and how to add one; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `politics.ts` voters, elections and the two parties; `world.ts` the countries, trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
 - `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page.
 - `tests/`: Vitest suites.
 

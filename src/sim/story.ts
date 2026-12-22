@@ -272,7 +272,7 @@ export function tellStory(e: Economy): Story {
   }
 
   // ---- trade and the currency
-  sentences.push(...tradeSentences(before, after, e));
+  if (e.systems.countries) sentences.push(...tradeSentences(before, after, e));
 
   // ---- firms and banks
   const bust = h.filter((s) => s.month > from && s.month < now).reduce((a, s) => a + s.bankruptcies, 0);
@@ -305,7 +305,9 @@ export function tellStory(e: Economy): Story {
   const failed = since.reduce((a, s) => a + s.bankFailures, 0);
   if (failed > 0) {
     sentences.push(
-      `${failed === 1 ? "A bank" : `${failed} banks`} failed after losing too much on bad loans. Savers were protected by the government, and rivals took over the customers.`,
+      !e.systems.banks
+        ? "The only bank lost too much on bad loans and ran out of money, so the government rescued it."
+        : `${failed === 1 ? "A bank" : `${failed} banks`} failed after losing too much on bad loans. Savers were protected by the government, and rivals took over the customers.`,
     );
   }
 
@@ -412,6 +414,7 @@ function tradeSentences(a: Record<string, number>, b: Record<string, number>, e:
 function politicsSentences(e: Economy): string[] {
   const pol = e.politics;
   const out: string[] = [];
+  if (!e.systems.politics) return out;
   const unhappy = pol.grievance ? ` People are most unhappy about ${pol.grievance}.` : "";
   if (e.policy.government === "you") {
     if (pol.approval < 0.4) out.push(`Only ${share(pol.approval)} of people like how the country is being run.${unhappy}`);

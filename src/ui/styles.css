@@ -405,3 +405,19 @@ table.left-2 th:nth-child(-n+3), table.left-2 td:nth-child(-n+3) { text-align: l
 .union .country-dot { margin-right: 0; }
 .union .note:empty { display: none; }
 .world-map .union-link { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 4; }
+
+/* ---------------------------------------------------------- switching parts of the model on and off */
+
+.systems { display: flex; flex-direction: column; gap: 10px; }
+.system { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.system label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.system label > span { display: flex; flex-direction: column; }
+.system b { font-size: 13px; }
+.system small { color: var(--text-secondary); font-size: 12px; }
+.system input { appearance: none; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--text-secondary); position: relative; cursor: pointer; transition: background 0.15s; }
+.system input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.system input:checked { background: var(--accent); }
+.system input:checked::after { transform: translateX(14px); }
+.system input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.systems-all { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.systems-all button { font-size: 13px; padding: 6px 8px; }

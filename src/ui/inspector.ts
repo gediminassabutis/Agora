@@ -491,7 +491,7 @@ export class Inspector {
       ["Savings", num(h.cash)],
       ["Bank", bank.name],
       ["Bank debt", num(h.loan)],
-      ["Can still borrow", num(e.banking.householdRoom(h))],
+      ...(e.systems.householdLoans ? [["Can still borrow", num(e.banking.householdRoom(h))] as [string, string]] : []),
       ["Savings in goods", `${num(h.cash / price)} units`],
       ["Owns", `${pct(h.ownership, 2)} of firms`],
       ["Spends", `${pct(h.spendingFactor, 0)} of normal`],
