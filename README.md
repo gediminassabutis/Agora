@@ -9,7 +9,7 @@ Everything runs in the browser. There is no server.
 New to economics? The dashboard is built to be picked up without any background:
 
 - **Guided tour** on your first visit (replay it from the **Tour** button) walks through the page in ten short steps.
-- **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom, Austerity, a left-leaning or right-leaning government taking power, and politicians taking control of interest rates before an election. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
+- **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom, Austerity, tax inspectors sent home, a left-leaning or right-leaning government taking power, and politicians taking control of interest rates before an election. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
@@ -28,6 +28,7 @@ For everyone:
   - Untick **Independent central bank** and the governing party leans on the central bank to keep rates low, hardest in the 18 months before a vote: a boom before the election, higher inflation after (the political business cycle).
   - Voting is agent-based: each household judges the government on its own job and real income, on unemployment, inflation and growth, and on how close each side's policies are to its own views (richer households lean towards lower taxes, the unemployed towards more support). The **Public mood** chart and **Approval** tile show the polls, and the story panel explains who governs, what they're doing and why.
 - **Change policy live**: income and corporate tax, a tax-free allowance, a wealth tax on larger savings, government spending, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements, loan spreads and how much households may borrow.
+- **Police the shadow economy**: high taxes push work off the books and high tariffs bring in smugglers. One slider sets how strictly inspectors check. The **Shadow economy** chart shows the result and the tax lost, and zooming in on a firm or household shows who is paid off the books.
 - **Support households**: a state pension, child benefit, housing benefit, sickness benefit, unemployment benefit and a basic income, each with its own slider. The **Benefits** chart shows what they cost and the **Poverty** chart who they help.
 - **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
 - **Zoom in on one firm or household**: click a row in the firm or household table, a dot in the firm chart, or look one up by number. A side panel shows how that agent is doing in plain words and in charts tracked month by month, and lets you change it while the economy runs:
@@ -61,7 +62,18 @@ One step is one month:
 - **Housing benefit.** About 35% rent, more often those on low pay, at a quarter of the average wage plus 15% per child. Rent goes to the people who own the firms. The benefit covers half the rent up to half the average wage and tapers to nothing at the average wage, for people with less than six months' average pay saved.
 - **Sickness benefit.** About 2% of workers are off sick at any time, for four months on average. Default: 50% of usual pay.
 
-Poverty is the share of people in households with less than 60% of the median income, after tax and rent, counting each child as 0.3 of an adult. Unemployment counts only people below the pension age. Rent is a transfer and isn't part of GDP here. Income tax starts at 34%, which roughly pays for these benefits.
+Poverty is the share of people in households with less than 60% of the median income, after tax and rent, counting each child as 0.3 of an adult. Unemployment counts only people below the pension age. Rent is a transfer and isn't part of GDP here. Income tax starts at 35%, which roughly pays for these benefits and makes up for undeclared work.
+
+### The shadow economy
+
+`shadow.ts` lets people dodge taxes and tariffs:
+
+- **Undeclared work.** Each worker and firm now and then weigh the tax they would save against how cautious the worker is, how visible the firm is (big firms are easier to spot) and how strict checks are. Off the books, no income tax is paid, the firm keeps 40% of the saving and the worker the rest, and the matching share of profit escapes corporate tax. About 4% of workers are undeclared at the default settings.
+- **Inspections.** Up to 2% of firms are inspected each month. One that is caught pays a year of the tax it dodged (at most 40% of its cash) and keeps everything on the books for two years.
+- **Smuggling.** Some buyers of foreign goods pay a smuggler, a poorer household, half the tariff instead of the tariff itself. The share grows with the tariff. Up to half of smuggled deliveries are stopped: the buyer then pays the tariff and the smuggler a fine as big.
+- **Tax and customs checks** (`enforcement`) sets how strict all this is. Inspectors cost up to 0.4% of potential output.
+
+GDP here includes undeclared work, which real statistics can only estimate.
 
 Money only moves through a single `pay` function, so the model is stock-flow consistent: the sum of every balance stays exactly constant, and government debt is the mirror image of private savings. The test suite checks this.
 
@@ -86,7 +98,7 @@ npm run build      # static site in dist/
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `politics.ts` voters, elections and the two parties; `world.ts` the countries, trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `shadow.ts` undeclared work, smuggling and inspections; `politics.ts` voters, elections and the two parties; `world.ts` the countries, trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
 - `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page.
 - `tests/`: Vitest suites.
 

@@ -43,6 +43,8 @@ export const sliderHelp: Record<string, string> = {
     "A payment every adult gets each month, in work or not, compared with an average pay packet. It gives everyone a floor and narrows the income gap, but it is expensive, and more spending also means more profit for the people who own firms.",
   importTariff:
     "A tax added to the price of everything bought from other countries. It pushes people towards home-made goods and brings in some tax, but shoppers pay more, and other governments may hit back with tariffs on what you sell them.",
+  enforcement:
+    "How strictly inspectors check that pay is declared and tariffs are paid. With few checks, more jobs are paid off the books and more foreign goods are smuggled in, so the government loses tax. Stricter checks catch more cheats and bring in fines, but inspectors cost money. High taxes and tariffs tempt people to dodge them however strict you are.",
   openness:
     "How keen people and firms are to buy from other countries when prices are the same. At 0 borders are closed and every country lives on its own.",
   confidence:
@@ -103,6 +105,8 @@ export const kpiHelp: Record<string, string> = {
     "Everything the government owes, compared with one year of the economy's output. It rises whenever the government spends more than it collects in tax.",
   "Trade balance":
     "What the country sells abroad minus what it buys, compared with everything it makes. Above zero is a surplus, below zero a deficit.",
+  "Undeclared work":
+    "The share of people at work who are paid off the books, so no tax is taken. It grows when taxes are high or inspections are rare. The tax dodged also counts tariffs dodged by smugglers.",
   Poverty:
     "The share of people, children included, in households living on less than 60% of the typical income. It counts what is left after tax and rent, and allows for children: each one adds 30% to what a household needs.",
   Approval:
@@ -130,5 +134,7 @@ export const chartHelp: Record<string, string> = {
   Poverty:
     "Who is struggling. Try moving one benefit at a time: the pension mostly moves the pensioner line and child benefit the children line. Because poverty is measured against the typical income, it can fall in a slump if everyone gets poorer together.",
   "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
+  "Shadow economy":
+    "What goes on out of the tax office's sight. Blue is work paid off the books: worker and firm split the tax they save. Orange is the share of foreign goods smuggled in to dodge the tariff, so it stays at zero without one. Green is the tax the government misses out on. Real statistics can only guess at all three.",
   "Bank lending": "What firms (blue) and households (orange) owe the banks. Borrowing lifts spending today, but has to be repaid out of tomorrow's income, so lending booms often come before a crash.",
 };

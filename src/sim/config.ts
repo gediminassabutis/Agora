@@ -111,6 +111,8 @@ export interface StructuralConfig {
   illnessRate: number;
   /** Monthly chance that someone ill recovers. */
   recoveryRate: number;
+  /** Tax saving (share of pay) at which a typical worker and firm go undeclared under normal enforcement. Higher = more honest. */
+  evasionThreshold: number;
 }
 
 export interface PolicyConfig {
@@ -160,6 +162,8 @@ export interface PolicyConfig {
   sicknessBenefit: number;
   /** Tax on goods bought from other countries, on top of their price (0 = none). */
   importTariff: number;
+  /** How strictly tax and customs inspectors enforce the rules (0 = not at all, 1 = as strictly as possible). */
+  enforcement: number;
   /**
    * Who sets taxes and spending:
    * - "you": the dashboard user, no elections;
@@ -236,10 +240,11 @@ export const defaultStructural: StructuralConfig = {
   rentLevel: 0.25,
   illnessRate: 0.006,
   recoveryRate: 0.25,
+  evasionThreshold: 0.85,
 };
 
 export const defaultPolicy: PolicyConfig = {
-  incomeTax: 0.34,
+  incomeTax: 0.35,
   corporateTax: 0.2,
   benefitReplacement: 0.5,
   govSpendingShare: 0.22,
@@ -264,6 +269,7 @@ export const defaultPolicy: PolicyConfig = {
   housingBenefit: 0.5,
   sicknessBenefit: 0.5,
   importTariff: 0,
+  enforcement: 0.5,
   government: "you",
   independentCentralBank: true,
   electionEvery: 48,

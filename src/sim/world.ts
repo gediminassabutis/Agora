@@ -425,7 +425,7 @@ export class World {
       for (let j = 0; j < n; j++) {
         if (j === i) continue;
         const weight = this.openness * this.size[j] * (this.inSameUnion(i, j) ? UNION_PREFERENCE : 1);
-        const landed = price[j] * this.rate(i, j) * (1 + this.tariff(i, j));
+        const landed = price[j] * this.rate(i, j) * (1 + this.countries[i].economy.shadow.averageSurcharge(this.tariff(i, j)));
         pull[j] = weight * Math.pow(landed / price[i], -PRICE_SENSITIVITY);
         home -= weight;
         sum += pull[j];
@@ -465,12 +465,17 @@ export class World {
       if (remaining <= 1e-9) break;
       if (f.inventory <= 1e-9) continue;
       const goods = f.price * fx;
-      const q = Math.min(f.inventory, remaining / (goods * (1 + tariff)));
-      importer.payForImports(buyer, q * goods, q * goods * tariff, q);
+      const route = importer.shadow.route(tariff);
+      const extra = importer.shadow.surcharge(tariff, route);
+      const q = Math.min(f.inventory, remaining / (goods * (1 + extra)));
+      const due = q * goods * tariff;
+      importer.payForImports(buyer, q * goods, route === "smuggled" ? 0 : due, q);
+      if (route === "smuggled") importer.shadow.smuggle(buyer, due, q);
+      else if (route === "seized") importer.shadow.seize(buyer, due);
       exporter.sellAbroad(f, q);
       units += q;
-      spent += q * goods * (1 + tariff);
-      remaining -= q * goods * (1 + tariff);
+      spent += q * goods * (1 + extra);
+      remaining -= q * goods * (1 + extra);
     }
     this.flows[this.flows.length - 1][j][i] += units;
     return { units, spent };
