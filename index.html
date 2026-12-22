@@ -10,7 +10,7 @@
     <header class="topbar">
       <div class="brand">
         <h1>Agora</h1>
-        <p><span data-system="countries">Four countries that trade, each built</span><span data-system-off="countries">One country, built</span> from hundreds of households and firms, <span data-system="banks">five competing banks</span><span data-system-off="banks">a bank</span>, a government and a central bank. Every number below is added up from their individual decisions.</p>
+        <p><span data-system="countries">Several countries that trade, each built</span><span data-system-off="countries">One country, built</span> from hundreds of households and firms, <span data-system="banks">five competing banks</span><span data-system-off="banks">a bank</span>, a government and a central bank. Every number below is added up from their individual decisions.</p>
       </div>
       <div class="transport">
         <button id="play" class="primary">▶ Run</button>
@@ -70,6 +70,13 @@
           <p class="section-help">How freely goods cross borders. Each country's own tariff is on its page.</p>
           <div id="world-trade"></div>
           <span class="toggle" data-system="politics"><label id="retaliation-label"><input type="checkbox" id="retaliation" checked /> Governments answer tariffs with tariffs</label></span>
+        </section>
+        <section id="add-country-section" data-view="world">
+          <h2>Add a country</h2>
+          <p class="section-help">Take a ready-made neighbour or design your own. It joins the world as it is now, with its own people, money and government.</p>
+          <div id="added-countries" class="added-countries"></div>
+          <form id="add-country" class="add-country"></form>
+          <p id="add-country-note" class="section-help" role="status"></p>
         </section>
         <section id="union-section" data-view="world">
           <h2>Unions</h2>

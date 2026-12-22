@@ -1,6 +1,6 @@
 # Agora
 
-An agent-based economics simulator that goes from micro to macro. Four countries trade with each other, and in each one hundreds of households and firms, five competing banks, a government and a central bank follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
+An agent-based economics simulator that goes from micro to macro. Several countries trade with each other (four to start with, up to eight), and in each one hundreds of households and firms, five competing banks, a government and a central bank follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
 
 Everything runs in the browser. There is no server.
 
@@ -19,6 +19,7 @@ For everyone:
 
 - **Run the economy** month by month or year by year, choosing how many months pass per tick (Speed) and how often a tick happens in real time (Tick every: fast, 0.5, 1, 2 or 4 seconds). Pause any time with **Pause**, the space bar, or the Pause button in the zoom-in panel, and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
 - **Several countries**: you run Arcadia. Rich Borealis, big and fast-growing Cassara, and small Dorvan (whose politicians lean on its central bank) each have their own people, firms, money and elections. Switch between them at the top of the page; every control works on whichever country is open, so you can take over any of them.
+- **Add countries**: in the World view, add up to four more, ready-made or your own design (name, size, output per worker, growth and who governs). A new country joins the running world with a past of its own, lived without trade, and can be opened, traded with and put in unions like the others. Added countries are remembered for your next visit and can be removed again.
 - **World view**: compare the countries, see who sells to whom, and follow currencies and trade balances. Shocks pressed here hit every country at once. **Openness to trade** goes from closed borders to very open.
 - **Tariffs**: set a country's import tariff. Governments run by a party answer unusually high tariffs with their own (switch this off in the World view).
 - **Unions**: join two or more countries. Members trade without tariffs and buy more from each other. Optionally they share a currency (exchange rates between them are locked, and one central bank sets a single rate for all) and a budget (each pays in 2% of GDP, shared out per person, with more for high unemployment). Unions can be changed or dissolved while the world runs.
@@ -99,7 +100,7 @@ npm run build      # static site in dist/
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `systems.ts` the parts of the model that can be switched off, and how to add one; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `shadow.ts` undeclared work, smuggling and inspections; `politics.ts` voters, elections and the two parties; `world.ts` the countries, trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `systems.ts` the parts of the model that can be switched off, and how to add one; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `shadow.ts` undeclared work, smuggling and inspections; `politics.ts` voters, elections and the two parties; `countries.ts` the countries a world starts with and what users can add; `world.ts` trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
 - `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page.
 - `tests/`: Vitest suites.
 

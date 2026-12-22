@@ -1,5 +1,6 @@
 import "./styles.css";
 import { bankEquity } from "../sim/agents.ts";
+import { countryDefs, countryIdeas, countryLimits, type CountrySpec, MAX_COUNTRIES } from "../sim/countries.ts";
 import { type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import type { Economy, MacroSnapshot, ShockKind } from "../sim/economy.ts";
 import { parties, type PartyId, platformWith } from "../sim/politics.ts";
@@ -10,7 +11,7 @@ import { allSystems, systemDefs, type SystemId, type Systems } from "../sim/syst
 import { tellStory } from "../sim/story.ts";
 import { type Union, World } from "../sim/world.ts";
 import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
-import { chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp, unionHelp } from "./help.ts";
+import { addCountryHelp, chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp, unionHelp } from "./help.ts";
 import { Inspector } from "./inspector.ts";
 import { escapeAttr, installTips, tipIcon } from "./tips.ts";
 import { startTour, tourSeen, type TourStep } from "./tour.ts";
@@ -64,7 +65,20 @@ function savedSystems(): Systems {
   return systems;
 }
 
-let world = new World({ seed: 42, structural: modelModes[mode], systems: savedSystems() });
+const COUNTRIES_KEY = "agora.countries";
+
+/** Countries added on an earlier visit. `World` tidies up anything out of range. */
+function savedCountries(): CountrySpec[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(COUNTRIES_KEY) ?? "[]");
+    if (Array.isArray(saved)) return saved.filter((c) => typeof c === "object" && c !== null);
+  } catch {
+    // Storage unavailable or unreadable: just the usual countries.
+  }
+  return [];
+}
+
+let world = new World({ seed: 42, structural: modelModes[mode], systems: savedSystems(), added: savedCountries() });
 /** The country on screen. In the world view, the one last looked at. */
 let selectedCountry = 0;
 let economy: Economy = world.home;
@@ -765,13 +779,13 @@ function renderCountryBar(): void {
     $("country-bar"),
     button("World", "", worldView, "data-world", "Compare the countries and see the trade between them.") +
       world.countries
-        .map(({ def }, i) =>
+        .map((c, i) =>
           button(
-            i === 0 ? `${def.name} (home)` : def.name,
-            `<span class="country-dot" style="--c: var(${countryColor(i)})"></span>`,
+            i === 0 ? `${c.def.name} (home)` : c.def.name,
+            `<span class="country-dot" style="--c: var(${countryColor(c)})"></span>`,
             !worldView && i === selectedCountry,
             `data-pick="${i}"`,
-            def.about,
+            c.def.about,
           ),
         )
         .join("") +
@@ -847,10 +861,10 @@ function suggestedUnionName(): string {
 
 function unionFields(u: Omit<Union, "id">, key: string): string {
   const members = world.countries
-    .map(({ def }, i) => {
+    .map((c, i) => {
       const other = world.unionOf(i);
       const elsewhere = other && String(other.id) !== key ? ` title="Now in the ${escapeAttr(other.name)}. Ticking moves it."` : "";
-      return `<label${elsewhere}><input type="checkbox" data-member="${i}"${u.members.includes(i) ? " checked" : ""} /><span class="country-dot" style="--c: var(${countryColor(i)})"></span>${def.name}</label>`;
+      return `<label${elsewhere}><input type="checkbox" data-member="${i}"${u.members.includes(i) ? " checked" : ""} /><span class="country-dot" style="--c: var(${countryColor(c)})"></span>${c.def.name}</label>`;
     })
     .join("");
   const option = (id: "currency" | "budget", label: string) =>
@@ -869,7 +883,7 @@ function renderUnions(): void {
         `<div class="union" data-union="${u.id}">${unionFields(u, String(u.id))}<div><button type="button" data-dissolve>Dissolve</button></div></div>`,
     )
     .join("");
-  // Two unions of two is the most four countries can form.
+  // A new union needs two countries that aren't in one yet.
   const free = world.countries.filter((_, i) => !world.unionOf(i)).length;
   const form =
     world.unions.length > 0 && free < 2
@@ -932,6 +946,119 @@ function wireUnions(): void {
   });
 }
 
+// ------------------------------------------------------------ adding countries
+
+/** The ready-made countries that aren't in the world yet. */
+function unusedIdeas(): CountrySpec[] {
+  return countryIdeas.filter((idea) => !world.countries.some((c) => c.def.name === idea.name));
+}
+
+function wireAddCountry(): void {
+  const form = $<HTMLFormElement>("add-country");
+  const slider = (id: "households" | "productivity", label: string) => {
+    const { min, max, step } = countryLimits[id];
+    return `<label class="slider"><span class="slider-head"><span>${label}${tipIcon(addCountryHelp[id], label.toLowerCase())}</span><output></output></span><input type="range" name="${id}" min="${min}" max="${max}" step="${step}" /></label>`;
+  };
+  form.innerHTML = `
+    <label class="field">Start from<select name="idea"></select></label>
+    <label class="field">Name<input type="text" name="name" maxlength="16" placeholder="Newland" autocomplete="off" /></label>
+    ${slider("households", "Size")}
+    ${slider("productivity", "Output per worker")}
+    <label class="field"><span>Growth${tipIcon(addCountryHelp.progress, "growth")}</span><select name="progress"><option value="0.5">Slow</option><option value="1">Normal</option><option value="2">Catching up fast</option></select></label>
+    <label class="field" data-system="politics"><span>Government${tipIcon(addCountryHelp.party, "government")}</span><select name="party"><option value="fairness">${parties.fairness.name}</option><option value="enterprise">${parties.enterprise.name}</option><option value="">You decide</option></select></label>
+    <button type="submit" class="primary">Add country</button>`;
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+  const show = () => {
+    const output = (name: string, text: string) => (field(name).closest("label")!.querySelector("output")!.textContent = text);
+    output("households", `${num(Number(field("households").value))} households`);
+    output("productivity", `${pct0(Number(field("productivity").value))} of Arcadia's`);
+  };
+  const fill = (s: CountrySpec) => {
+    field("name").value = s.name;
+    field("households").value = String(s.households);
+    field("productivity").value = String(s.productivity);
+    field("progress").value = String(s.progress);
+    field("party").value = s.party ?? "";
+    show();
+  };
+  const own: CountrySpec = { name: "", households: 800, productivity: 1, progress: 1, party: "fairness" };
+  /** Offer the next ready-made country. */
+  const refill = () => {
+    const ideas = unusedIdeas();
+    field("idea").innerHTML = [...ideas.map((s) => `<option>${s.name}</option>`), `<option value="">Your own design</option>`].join("");
+    fill(ideas[0] ?? own);
+  };
+  refill();
+  form.addEventListener("input", (ev) => {
+    if (ev.target === field("idea")) fill(countryIdeas.find((s) => s.name === field("idea").value) ?? own);
+    else show();
+  });
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const spec: CountrySpec = {
+      name: field("name").value,
+      households: Number(field("households").value),
+      productivity: Number(field("productivity").value),
+      progress: Number(field("progress").value),
+      party: (field("party").value || null) as CountrySpec["party"],
+    };
+    const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    button.disabled = true;
+    button.textContent = "Building its past…";
+    // Simulating the new country's past can take a few seconds in a long run: show the message first.
+    window.setTimeout(() => {
+      const c = world.addCountry(spec);
+      button.disabled = false;
+      button.textContent = "Add country";
+      if (!c) return;
+      minimumWagePcts.push(0);
+      countriesChanged(`${c.def.name} has joined the world. Trade with it builds up over the next few months.`);
+      refill();
+    }, 50);
+  });
+  $("added-countries").addEventListener("click", (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-remove]");
+    if (!b) return;
+    const i = Number(b.dataset.remove);
+    const { name } = world.countries[i].def;
+    minimumWagePcts[selectedCountry] = minimumWagePct;
+    if (!world.removeCountry(i)) return;
+    // Every country after it moves up a place.
+    minimumWagePcts.splice(i, 1);
+    draft.members = draft.members.filter((m) => m !== i).map((m) => (m > i ? m - 1 : m));
+    if (selectedCountry === i) worldReplaced(0);
+    else if (selectedCountry > i) selectedCountry--;
+    countriesChanged(`${name} has left the world.`);
+    refill();
+    $("add-country-section").querySelector<HTMLElement>("[data-remove], [name=idea]")?.focus({ preventScroll: true });
+  });
+}
+
+/** Show the new set of countries and remember it for the next visit. */
+function countriesChanged(note: string): void {
+  $("add-country-note").textContent = note;
+  try {
+    localStorage.setItem(COUNTRIES_KEY, JSON.stringify(world.added));
+  } catch {
+    // Not remembered between visits, but still applies now.
+  }
+  render();
+}
+
+function renderAddedCountries(): void {
+  const full = world.countries.length >= MAX_COUNTRIES;
+  $("add-country").hidden = full;
+  const first = countryDefs.length;
+  const rows = world.countries
+    .slice(first)
+    .map(
+      (c, k) =>
+        `<div><span class="country-dot" style="--c: var(${countryColor(c)})"></span>${c.def.name}<button type="button" data-remove="${first + k}" aria-label="Remove ${escapeAttr(c.def.name)}">Remove</button></div>`,
+    );
+  if (full) rows.push(`<span class="muted">The world is full, at ${MAX_COUNTRIES} countries. Remove one to add another.</span>`);
+  setHtml($("added-countries"), rows.join(""));
+}
+
 /** World settings back on their controls, after a fresh world. */
 function syncWorldControls(): void {
   const input = $("world-trade").querySelector("input")!;
@@ -947,15 +1074,15 @@ function renderTradeStatus(): void {
     return;
   }
   const i = selectedCountry;
-  const lines = world.countries.map(({ def }, j) => {
+  const lines = world.countries.map((c, j) => {
     if (j === i) return "";
     const theirs = world.tariff(j, i);
     const war = world.extraTariff[j][i] > 0 || world.extraTariff[i][j] > 0;
-    return `<div><span class="country-dot" style="--c: var(${countryColor(j)})"></span>${def.name}: sells us ${num(world.flow(j, i))}, buys ${num(world.flow(i, j))} a month, charges ${theirs > 0.004 ? `${pct0(theirs)} tariff` : "no tariff"}${war ? ' <span class="badge warn">tariff fight</span>' : ""}</div>`;
+    return `<div><span class="country-dot" style="--c: var(${countryColor(c)})"></span>${c.def.name}: sells us ${num(world.flow(j, i))}, buys ${num(world.flow(i, j))} a month, charges ${theirs > 0.004 ? `${pct0(theirs)} tariff` : "no tariff"}${war ? ' <span class="badge warn">tariff fight</span>' : ""}</div>`;
   });
   const union = world.unionOf(i);
   const unionLine = union
-    ? `<div><b>Member of the ${union.name}</b> with ${union.members.filter((m) => m !== i).map((m) => world.countries[m].def.name).join(" and ")}: no tariffs between members${union.currency ? ", one currency" : ""}${union.budget ? ", a shared budget" : ""}. Your tariff applies to everyone else.</div>`
+    ? `<div><b>Member of the ${union.name}</b> with ${union.members.filter((m) => m !== i).map((m) => world.countries[m].def.name).join(", ").replace(/, ([^,]*)$/, " and $1")}: no tariffs between members${union.currency ? ", one currency" : ""}${union.budget ? ", a shared budget" : ""}. Your tariff applies to everyone else.</div>`
     : `<div class="muted">Not in a union. You can create one in the World view.</div>`;
   setHtml($("trade-status"), unionLine + lines.join(""));
 }
@@ -981,6 +1108,7 @@ function render(): void {
       ? "Sudden surprises that hit the economy."
       : `Sudden surprises that hit ${world.countries[selectedCountry].def.name} only. In the World view they hit every country.`;
   if (worldView) {
+    renderAddedCountries();
     renderUnions();
     view.render(scenarioBanner());
     return;
@@ -1044,7 +1172,7 @@ function currentSeed(): number {
 /** Fresh world with default policies, two normal years, then the scenario, then play three years. */
 function startScenario(sc: WorldScenario): void {
   setRunning(false);
-  world = new World({ seed: currentSeed(), structural: modelModes[mode], systems: world.systems });
+  world = new World({ seed: currentSeed(), structural: modelModes[mode], systems: world.systems, added: world.added });
   minimumWagePcts = world.countries.map(() => 0);
   for (let i = 0; i < SCENARIO_LEAD_IN; i++) world.step();
   sc.apply(world);
@@ -1172,8 +1300,8 @@ const tourSteps: Array<TourStep & { system?: SystemId }> = [
   {
     target: "#country-bar",
     system: "countries",
-    title: "One world, four countries",
-    text: "You start in <b>Arcadia</b>, which you run. The other three have their own economies, money and elections, and they trade with you and each other. Click a country to look inside it, or <b>World</b> to compare them and join countries into unions.",
+    title: "One world, several countries",
+    text: "You start in <b>Arcadia</b>, which you run. The others have their own economies, money and elections, and they trade with you and each other. Click a country to look inside it, or <b>World</b> to compare them, join countries into unions and add countries of your own.",
   },
   {
     target: "#systems-section",
@@ -1258,6 +1386,7 @@ function reset(): void {
     structural: modelModes[mode],
     openness: world.openness,
     retaliation: world.retaliation,
+    added: world.added,
     policies: world.countries.map(({ economy: e }) => ({ ...e.policy })),
     minimumWagePcts,
     unions: world.unions.map((u) => ({ ...u })),
@@ -1364,6 +1493,7 @@ function boot(): void {
   wirePolitics();
   wireCountries();
   wireUnions();
+  wireAddCountry();
 
   $("play").addEventListener("click", () => setRunning(!running));
   $("step").addEventListener("click", () => advance(1));
