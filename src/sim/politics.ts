@@ -31,6 +31,7 @@ export interface Platform {
   taxFreeAllowance: number;
   wealthTax: number;
   basicIncome: number;
+  importTariff: number;
 }
 
 export interface Party {
@@ -62,6 +63,7 @@ export const parties: Record<PartyId, Party> = {
       taxFreeAllowance: 0.15,
       wealthTax: 0.005,
       basicIncome: 0,
+      importTariff: 0.04,
     },
     debtLimit: 1.2,
     stimulus: 0.04,
@@ -80,6 +82,7 @@ export const parties: Record<PartyId, Party> = {
       taxFreeAllowance: 0,
       wealthTax: 0,
       basicIncome: 0,
+      importTariff: 0.01,
     },
     debtLimit: 0.7,
     stimulus: 0.02,
@@ -136,6 +139,7 @@ export function platformOf(p: PolicyConfig, avgWageOffer: number): Platform {
     taxFreeAllowance: p.taxFreeAllowance,
     wealthTax: p.wealthTax,
     basicIncome: p.basicIncome,
+    importTariff: p.importTariff,
   };
 }
 
@@ -448,6 +452,7 @@ export class Politics {
       taxFreeAllowance: clamp(move(p.taxFreeAllowance, t.taxFreeAllowance), 0, 1),
       wealthTax: clamp(move(p.wealthTax, t.wealthTax), 0, 0.05),
       basicIncome: clamp(move(p.basicIncome, t.basicIncome), 0, 0.5),
+      importTariff: clamp(move(p.importTariff, t.importTariff), 0, 1),
     });
   }
 }

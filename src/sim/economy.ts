@@ -54,6 +54,34 @@ export interface MacroSnapshot {
   approval: number;
   /** Share who prefer the Fairness Party to the Enterprise Party. */
   fairnessShare: number;
+  /** Average price of goods made here (the price level also counts imports). */
+  producerPrice: number;
+  /** Sales to other countries, in this country's money. */
+  exports: number;
+  /** Purchases from other countries, before tariffs, in this country's money. */
+  imports: number;
+  exportUnits: number;
+  importUnits: number;
+  /** (Exports − imports) / nominal GDP. */
+  tradeBalance: number;
+  /** Tariff income this month. */
+  tariffs: number;
+  /** Net money from a union's shared budget / nominal GDP (negative = pays in). */
+  unionTransfers: number;
+  /** What the country owes the rest of the world / annualised nominal GDP (negative = is owed). */
+  foreignDebtToGdp: number;
+  /** Strength of the currency against the other countries' (1 = at month 0, higher = stronger). */
+  currency: number;
+}
+
+/**
+ * How an economy reaches foreign sellers. `World` provides one per country;
+ * an economy without one is closed and behaves exactly as if no other
+ * countries existed.
+ */
+export interface ForeignMarket {
+  /** Spend up to `budget` (tariff included) on imports. Returns units bought and money spent. */
+  buy(buyer: { cash: number }, budget: number): { units: number; spent: number };
 }
 
 export type ShockKind =
@@ -85,6 +113,8 @@ export interface EventLogEntry {
   text: string;
 }
 
+const NOTHING_BOUGHT = { units: 0, spent: 0 };
+
 export class Economy {
   readonly structural: StructuralConfig;
   policy: PolicyConfig;
@@ -96,6 +126,18 @@ export class Economy {
   bank: Bank;
   government: Government;
   centralBank: CentralBank;
+  /**
+   * Currency traders' account in this country's money. Imports are paid into
+   * it and exports are paid out of it, so a positive balance is what the
+   * country owes the rest of the world, and money at home still adds up.
+   */
+  external = { cash: 0 };
+  /** Set by `World`; null means no trade. */
+  foreign: ForeignMarket | null = null;
+  /** Strength of the currency against the other countries' (set by `World`). */
+  currency = 1;
+  /** Interest rate set by a currency union's common central bank; null = this country's own bank decides. */
+  sharedRate: number | null = null;
   /** Voters, elections and (optionally) parties that run policy. */
   politics: Politics;
 
@@ -111,6 +153,11 @@ export class Economy {
   private readonly totalSkill: number;
   private trendProductivity: number;
   private initialCashTotal = 0;
+  private trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
+  /** Households in the order they shop this month. */
+  private queue: number[] = [];
+  /** Running totals for the month being simulated. */
+  private flows = { avgWagePrev: 0, wages: 0, households: 0, government: 0, investment: 0 };
 
   constructor(config: SimConfig) {
     this.structural = { ...config.structural };
@@ -130,13 +177,19 @@ export class Economy {
 
     if (this.structural.burnInMonths > 0) {
       for (let i = 0; i < this.structural.burnInMonths; i++) this.step();
-      // Keep the last year (needed for year-on-year inflation), renumbered so month 0 is "now".
-      const offset = this.month;
-      this.history = this.history.slice(-13).map((s) => ({ ...s, month: s.month - offset }));
-      this.month = 0;
-      this.events = [];
-      this.politics.elections = this.politics.elections.map((r) => ({ ...r, month: r.month - offset }));
+      this.rebase();
     }
+  }
+
+  /** Forget everything but the last year (needed for year-on-year inflation) and call this moment month 0. */
+  rebase(): void {
+    const offset = this.month;
+    const currency = this.currency;
+    this.history = this.history.slice(-13).map((s) => ({ ...s, month: s.month - offset, currency: s.currency / currency }));
+    this.currency = 1;
+    this.month = 0;
+    this.events = [];
+    this.politics.elections = this.politics.elections.map((r) => ({ ...r, month: r.month - offset }));
   }
 
   // ---------------------------------------------------------------- setup
@@ -244,7 +297,7 @@ export class Economy {
   }
 
   totalCash(): number {
-    let t = this.bank.cash + this.government.cash;
+    let t = this.bank.cash + this.government.cash + this.external.cash;
     for (const h of this.households) t += h.cash;
     for (const f of this.firms) t += f.cash;
     return t;
@@ -275,6 +328,18 @@ export class Economy {
   // ---------------------------------------------------------------- step
 
   step(): MacroSnapshot {
+    this.beginMonth();
+    this.shopping();
+    this.governmentShopping();
+    this.investing();
+    return this.closeMonth();
+  }
+
+  // One month in phases, so that `World` can run several economies in
+  // lockstep: everyone produces first, then goods are sold at home and abroad.
+
+  /** Policy rate, plans, jobs, production, pay, benefits and interest. */
+  beginMonth(): void {
     this.month++;
     const s = this.structural;
     const p = this.policy;
@@ -283,6 +348,7 @@ export class Economy {
     this.bank.writeOffs = 0;
     this.bank.profit = 0;
     const gov = this.government;
+    this.trade = { exports: 0, imports: 0, exportUnits: 0, importUnits: 0, tariffs: 0, transfers: 0 };
     gov.taxes = gov.benefits = gov.purchases = gov.interest = 0;
     for (const h of this.households) {
       h.income = 0;
@@ -347,12 +413,40 @@ export class Economy {
     // 5. Interest flows.
     this.interestFlows();
 
-    // 6. Goods market: households then government.
-    const { units: hhUnits, spent: hhSpent } = this.householdShopping(prev);
-    const { units: govUnits, spent: govSpent } = this.governmentPurchases(prev);
-    const invSpent = this.firmInvestment();
-    void hhUnits;
-    void govUnits;
+    // Every firm's shelves are stocked; sales start from zero.
+    for (const f of this.firms) {
+      f.sales = 0;
+      f.revenue = 0;
+    }
+    this.flows = { avgWagePrev, wages: wagesPaid, households: 0, government: 0, investment: 0 };
+  }
+
+  /**
+   * 6. Goods market: households. With `rounds` above 1, each call serves one
+   * slice of the households (`round` = 0, 1, …), so countries can take turns.
+   */
+  shopping(round = 0, rounds = 1): void {
+    if (round === 0) this.queue = this.rng.shuffle(this.households.map((h) => h.id));
+    const n = this.queue.length;
+    const slice = this.queue.slice(Math.floor((round * n) / rounds), Math.floor(((round + 1) * n) / rounds));
+    this.householdShopping(slice);
+  }
+
+  /** 6a. Goods market: the government. */
+  governmentShopping(): void {
+    this.flows.government = this.governmentPurchases(this.history[this.history.length - 1]).spent;
+  }
+
+  /** 6b. Goods market: firms buy investment goods. */
+  investing(): void {
+    this.flows.investment = this.firmInvestment();
+  }
+
+  /** Firm accounts, dividends, prices, exits, technology, and measuring the month. */
+  closeMonth(): MacroSnapshot {
+    const s = this.structural;
+    const p = this.policy;
+    const prev = this.history[this.history.length - 1];
 
     // 7. Firm accounts, dividends, prices, exits.
     const dividendPool = { cash: 0 };
@@ -360,7 +454,7 @@ export class Economy {
     this.bankDividends(dividendPool);
     this.distributeDividends(dividendPool);
     this.exitsAndEntries();
-    if (p.wealthTax > 0) this.collectWealthTax(avgWagePrev);
+    if (p.wealthTax > 0) this.collectWealthTax(this.flows.avgWagePrev);
 
     // 8. Technology.
     const g = s.productivityGrowth;
@@ -373,7 +467,8 @@ export class Economy {
     // 9. Household expectations.
     for (const h of this.households) h.expectedIncome = (1 - s.incomeUpdate) * h.expectedIncome + s.incomeUpdate * h.income;
 
-    const snap = this.snapshot(this.month, wagesPaid, hhSpent, govSpent, invSpent, prev.priceLevel);
+    const { wages, households, government, investment } = this.flows;
+    const snap = this.snapshot(this.month, wages, households, government, investment, prev.priceLevel);
     this.history.push(snap);
     // Voters react to the month, elections are held, and a governing party adjusts policy for next month.
     this.politics.update(this, snap);
@@ -389,11 +484,13 @@ export class Economy {
   }
 
   private setPolicyRate(prev: MacroSnapshot): void {
+    this.centralBank.rate = this.sharedRate ?? this.preferredRate(prev);
+  }
+
+  /** The rate this country's own central bank would set this month. */
+  preferredRate(prev = this.history[this.history.length - 1]): number {
     const p = this.policy;
-    if (!p.taylorRule) {
-      this.centralBank.rate = p.fixedRate;
-      return;
-    }
+    if (!p.taylorRule) return p.fixedRate;
     const pi = this.history.length > 12 ? prev.inflation : p.inflationTarget;
     const target =
       p.neutralRate +
@@ -404,7 +501,7 @@ export class Economy {
       this.politics.ratePressure(this);
     // Smooth toward target; zero lower bound.
     const next = 0.85 * this.centralBank.rate + 0.15 * target;
-    this.centralBank.rate = Math.max(0, Math.min(0.2, next));
+    return Math.max(0, Math.min(0.2, next));
   }
 
   private updateExpectations(): void {
@@ -572,6 +669,53 @@ export class Economy {
       this.pay(bank, gov, i, true);
       bank.profit -= i;
     }
+    // Foreigners' holdings of this country's money earn the deposit rate; money they owe costs it.
+    const ext = this.external;
+    if (ext.cash !== 0) {
+      const i = Math.abs(ext.cash) * depositRate;
+      if (ext.cash > 0) {
+        this.pay(bank, ext, i, true);
+        bank.profit -= i;
+      } else {
+        this.pay(ext, bank, i, true);
+        bank.profit += i;
+      }
+    }
+  }
+
+  /** Pay for imports: the goods in this country's money to currency traders, the tariff to the government. */
+  payForImports(buyer: { cash: number }, cost: number, tariff: number, units: number): void {
+    this.pay(buyer, this.external, cost);
+    const t = this.pay(buyer, this.government, tariff);
+    this.government.taxes += t;
+    this.trade.tariffs += t;
+    this.trade.imports += cost;
+    this.trade.importUnits += units;
+  }
+
+  /** The government pays into a union's shared budget (in this country's money). */
+  payUnion(amount: number): void {
+    this.trade.transfers -= this.pay(this.government, this.external, amount, true);
+  }
+
+  /** Money from a union's shared budget, split equally between households. */
+  receiveUnion(amount: number): void {
+    const each = amount / this.households.length;
+    for (const h of this.households) {
+      this.pay(this.external, h, each, true);
+      h.income += each;
+    }
+    this.trade.transfers += amount;
+  }
+
+  /** Sell `units` from one firm's stock to a foreign buyer, who pays through the currency traders. */
+  sellAbroad(f: Firm, units: number): void {
+    const cost = this.pay(this.external, f, units * f.price, true);
+    f.inventory -= units;
+    f.sales += units;
+    f.revenue += cost;
+    this.trade.exports += cost;
+    this.trade.exportUnits += units;
   }
 
   /** Buy `budget` worth of goods by visiting a few firms and buying from the cheapest first. */
@@ -603,33 +747,25 @@ export class Economy {
     return { units, spent: budget - remaining, supplier };
   }
 
-  private householdShopping(prev: MacroSnapshot): { units: number; spent: number } {
+  /** These households do their shopping. */
+  private householdShopping(ids: number[]): void {
     const s = this.structural;
     const p = this.policy;
-    for (const f of this.firms) {
-      f.sales = 0;
-      f.revenue = 0;
-    }
     const realRate = this.centralBank.rate - this.expectedInflation * 12;
     const rateEffect = Math.max(0.5, 1 - s.rateSensitivity * (realRate - p.neutralRate));
-    void prev;
-    let units = 0;
-    let spent = 0;
-    const order = this.rng.shuffle(this.households.map((h) => h.id));
-    for (const id of order) {
+    for (const id of ids) {
       const h = this.households[id];
       const desired =
         h.spendingFactor *
         p.confidence *
         (s.mpcIncome * rateEffect * h.expectedIncome + s.mpcWealth * Math.max(0, h.cash));
       const budget = Math.min(desired, Math.max(0, h.cash));
-      const res = this.shop(h, budget, s.shopVisits, h.lastSupplier);
+      const abroad = this.foreign ? this.foreign.buy(h, budget) : NOTHING_BOUGHT;
+      const res = this.shop(h, budget - abroad.spent, s.shopVisits, h.lastSupplier);
       if (res.supplier !== null) h.lastSupplier = res.supplier;
-      h.consumption = res.spent;
-      units += res.units;
-      spent += res.spent;
+      h.consumption = res.spent + abroad.spent;
+      this.flows.households += h.consumption;
     }
-    return { units, spent };
   }
 
   private potentialOutput(): number {
@@ -637,7 +773,7 @@ export class Economy {
   }
 
   private governmentPurchases(prev: MacroSnapshot): { units: number; spent: number } {
-    const price = prev.priceLevel > 0 ? prev.priceLevel : this.structural.initialPrice;
+    const price = prev.producerPrice > 0 ? prev.producerPrice : this.structural.initialPrice;
     const budget = this.policy.govSpendingShare * this.potentialOutput() * price;
     // Split into many small orders so purchases spread across firms.
     const orders = 40;
@@ -673,9 +809,10 @@ export class Economy {
         budget = own + this.requestLoan(f, budget - own);
       }
       if (budget <= 0) continue;
-      const res = this.shop(f, budget, 3, null);
-      f.investment = res.spent;
-      total += res.spent;
+      const abroad = this.foreign ? this.foreign.buy(f, budget) : NOTHING_BOUGHT;
+      const res = this.shop(f, budget - abroad.spent, 3, null);
+      f.investment = res.spent + abroad.spent;
+      total += f.investment;
     }
     return total;
   }
@@ -711,7 +848,7 @@ export class Economy {
     // above it cut, and every markup drifts back toward the competitive norm.
     const r = this.rng.next() * s.priceStep;
     const stockRatio = f.inventory / Math.max(1e-9, f.sales);
-    const marketPrice = this.history[this.history.length - 1].priceLevel;
+    const marketPrice = this.history[this.history.length - 1].producerPrice;
     if (stockRatio < s.inventoryTarget * 0.5 && f.price <= marketPrice * 1.02) f.markup += r;
     else if (stockRatio > s.inventoryTarget * 3) f.markup -= 2 * r; // glut: cut regardless
     else if (stockRatio > s.inventoryTarget * 1.25 && f.price >= marketPrice * 0.98) f.markup -= r;
@@ -1002,6 +1139,11 @@ export class Economy {
     let priceLevel = soldUnits > 0 ? revenue / soldUnits : mean(firms.map((f) => f.price));
     if (month === 0) priceLevel = mean(firms.map((f) => f.price));
     if (!(priceLevel > 0)) priceLevel = prevPrice;
+    const producerPrice = priceLevel;
+    const t = this.trade;
+    // What people here pay: home goods sold at home plus imports, tariffs included.
+    const boughtUnits = soldUnits - t.exportUnits + t.importUnits;
+    if (t.importUnits > 0 && boughtUnits > 0) priceLevel = (revenue - t.exports + t.imports + t.tariffs) / boughtUnits;
 
     const employed = hh.filter((h) => h.employer !== null);
     const unemployment = 1 - employed.length / hh.length;
@@ -1011,9 +1153,9 @@ export class Economy {
     const yearAgo = h.length >= 12 ? h[h.length - 12].priceLevel : h.length > 0 ? h[0].priceLevel : priceLevel;
     const inflation = month === 0 ? this.policy.inflationTarget : priceLevel / yearAgo - 1;
 
-    const nominalGdp = hhSpent + govSpent + invSpent;
+    const nominalGdp = hhSpent + govSpent + invSpent + t.exports - t.imports;
     const gov = this.government;
-    const deficit = gov.benefits + gov.purchases + gov.interest - gov.taxes;
+    const deficit = gov.benefits + gov.purchases + gov.interest + Math.max(0, -t.transfers) - gov.taxes;
     const potential = this.potentialOutput();
 
     return {
@@ -1044,6 +1186,16 @@ export class Economy {
       avgMarkup: markupSum / firms.length,
       approval: this.politics?.approval ?? 0.5,
       fairnessShare: this.politics?.fairnessShare ?? 0.5,
+      producerPrice,
+      exports: t.exports,
+      imports: t.imports,
+      exportUnits: t.exportUnits,
+      importUnits: t.importUnits,
+      tradeBalance: nominalGdp > 0 ? (t.exports - t.imports) / nominalGdp : 0,
+      tariffs: t.tariffs,
+      unionTransfers: nominalGdp > 0 ? t.transfers / nominalGdp : 0,
+      foreignDebtToGdp: month === 0 ? 0 : this.external.cash / Math.max(1e-9, 12 * nominalGdp),
+      currency: this.currency,
     };
   }
 }

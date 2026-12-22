@@ -1,15 +1,17 @@
 import "./styles.css";
-import { defaultConfig, type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
-import { Economy, type MacroSnapshot, type ShockKind } from "../sim/economy.ts";
+import { type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
+import type { Economy, MacroSnapshot, ShockKind } from "../sim/economy.ts";
 import { parties, type PartyId } from "../sim/politics.ts";
-import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type Scenario } from "../sim/scenarios.ts";
+import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type WorldScenario, worldScenarios } from "../sim/scenarios.ts";
 import { lorenz } from "../sim/stats.ts";
 import { tellStory } from "../sim/story.ts";
+import { type Union, World } from "../sim/world.ts";
 import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
-import { chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp } from "./help.ts";
+import { chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp, unionHelp } from "./help.ts";
 import { Inspector } from "./inspector.ts";
 import { escapeAttr, installTips, tipIcon } from "./tips.ts";
 import { startTour, tourSeen, type TourStep } from "./tour.ts";
+import { countryColor, WorldView } from "./worldView.ts";
 
 // ------------------------------------------------------------ formatting
 
@@ -45,18 +47,18 @@ function savedMode(): ModelMode {
 
 let mode: ModelMode = savedMode();
 
-function structuralFor(seed: number) {
-  return { ...modelModes[mode], seed };
-}
-
-let economy = new Economy(defaultConfig({ structural: structuralFor(42) }));
+let world = new World({ seed: 42, structural: modelModes[mode] });
+/** The country on screen. In the world view, the one last looked at. */
+let selectedCountry = 0;
+let economy: Economy = world.home;
+let worldView = false;
 let running = false;
 let timer: number | null = null;
 let sampleHouseholds: number[] = [];
 /** When set, the dashboard pauses on reaching this month (used by scenarios). */
 let stopAt: number | null = null;
 /** The scenario being played, shown above the story until dismissed or reset. */
-let activeScenario: Scenario | null = null;
+let activeScenario: WorldScenario | null = null;
 
 // ------------------------------------------------------------ policy controls
 
@@ -86,6 +88,9 @@ const fiscal: SliderDef[] = [
   { key: "benefitReplacement", label: "Unemployment benefit", min: 0, max: 1, step: 0.05, format: pct0, help: "As a share of the average wage.", govControlled: true },
   { key: "basicIncome", label: "Basic income", min: 0, max: 0.5, step: 0.05, format: noneOr((v) => `${Math.round(v * 100)}% of avg pay`), help: "Paid to everyone every month.", govControlled: true },
 ];
+const trade: SliderDef[] = [
+  { key: "importTariff", label: "Import tariff", min: 0, max: 0.5, step: 0.01, format: noneOr(pct0), help: "Tax on goods bought from other countries.", govControlled: true },
+];
 const monetary: SliderDef[] = [
   { key: "inflationTarget", label: "Inflation target", min: 0, max: 0.08, step: 0.005, format: pct1, help: "What the central bank aims for.", ruleOnly: true },
   { key: "taylorInflationWeight", label: "Reaction to inflation", min: 0.5, max: 3, step: 0.1, format: (v) => v.toFixed(1), help: "Above 1 means real rates rise when inflation rises (the Taylor principle).", ruleOnly: true },
@@ -108,6 +113,8 @@ function pct1(v: number) {
 
 const sliderInputs = new Map<string, HTMLInputElement>();
 let minimumWagePct = 0;
+/** The minimum wage slider of every country (`minimumWagePct` is the one on screen). */
+let minimumWagePcts = world.countries.map(() => 0);
 
 function buildSliders(container: HTMLElement, defs: SliderDef[]): void {
   for (const d of defs) {
@@ -160,7 +167,7 @@ function syncSlidersFromPolicy(): void {
     const avg = avgWageOffer();
     minimumWagePct = avg > 0 ? Math.round((economy.policy.minimumWage / avg) * 20) / 20 : 0;
   }
-  for (const defs of [fiscal, monetary, markets]) {
+  for (const defs of [fiscal, trade, monetary, markets]) {
     for (const d of defs) {
       const input = sliderInputs.get(d.key)!;
       const v = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
@@ -185,7 +192,17 @@ function updateGovLock(): void {
   note.hidden = !locked;
   const inc = economy.politics.incumbent;
   if (locked && inc !== "you") {
-    note.textContent = `The ${parties[inc].name} sets these, and the minimum wage, while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
+    note.textContent = `The ${parties[inc].name} sets these, the import tariff and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
+  }
+}
+
+/** In a currency union, this country's central bank settings are only one voice among several. */
+function updateSharedBank(): void {
+  const u = world.unionOf(selectedCountry);
+  const note = $("shared-bank");
+  note.hidden = !u?.currency;
+  if (u?.currency) {
+    note.textContent = `The ${u.name} has one central bank. It sets one rate for all members: the average of what each would choose, weighted by the size of its economy. These settings are ${world.countries[selectedCountry].def.name}'s say in it.`;
   }
 }
 
@@ -243,6 +260,23 @@ const macroDefs: MacroChartDef[] = [
       { label: "Investment", color: "--series-2", get: (s) => s.investment, smooth: 3 },
       { label: "Government", color: "--series-3", get: (s) => s.govPurchases, smooth: 3 },
     ],
+  },
+  {
+    title: "Trade with other countries",
+    subtitle: "Goods sold abroad and bought from abroad each month (3-month average).",
+    format: num,
+    includeZero: true,
+    series: [
+      { label: "Exports", color: "--series-1", get: (s) => s.exportUnits, smooth: 3 },
+      { label: "Imports", color: "--series-2", get: (s) => s.importUnits, smooth: 3 },
+    ],
+  },
+  {
+    title: "Exchange rate",
+    subtitle: "Value of the currency against the others (100 = month 0).",
+    format: (v) => v.toFixed(0),
+    tipFormat: (v) => v.toFixed(1),
+    series: [{ label: "Currency", color: "--series-1", get: (s) => s.currency * 100 }],
   },
   {
     title: "Real wage",
@@ -357,8 +391,9 @@ function renderKpis(): void {
     { label: "GDP growth", value: Number.isFinite(growth) ? pct(growth) : "–", note: "last 12 months vs. the 12 before" },
     { label: "Inflation", value: pct(s.inflation), note: `target ${pct(economy.policy.inflationTarget)}` },
     { label: "Unemployment", value: pct(s.unemployment), note: `${economy.households.filter((x) => x.employer === null).length} people` },
-    { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
+    { label: "Policy rate", value: pct(s.policyRate, 2), note: economy.sharedRate !== null ? `shared by the ${world.unionOf(selectedCountry)?.name}` : economy.policy.taylorRule ? "set by Taylor rule" : "set manually" },
     { label: "Debt / GDP", value: pct(s.debtToGdp, 0), note: `deficit ${pct(avg("deficitToGdp", n - 12, n))} of GDP` },
+    { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP" },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
     { label: "Approval", value: pct(s.approval, 0), note: approvalNote() },
   ];
@@ -571,31 +606,268 @@ function renderEvents(): void {
 
 function renderStory(): void {
   const story = tellStory(economy);
-  const scenario = activeScenario
-    ? `<div class="scenario-banner">
-        <div><b>Scenario: ${activeScenario.title}.</b> ${activeScenario.intro(economy.structural.shockScale)}</div>
-        <div><b>What to watch:</b> ${activeScenario.watch}</div>
-        <button type="button" class="link" id="scenario-close">Hide</button>
-      </div>`
-    : "";
-  $("story").innerHTML = `${scenario}
+  setHtml($("story"), `${scenarioBanner()}
     <div class="story-head">
-      <h2>What's happening <span class="story-badge ${story.tone}">${story.headline}</span></h2>
+      <h2>What's happening${selectedCountry === 0 ? "" : ` in ${world.countries[selectedCountry].def.name}`} <span class="story-badge ${story.tone}">${story.headline}</span></h2>
       <span class="muted">${story.period}</span>
     </div>
-    <ul class="story-list">${story.sentences.map((s) => `<li>${s}</li>`).join("")}</ul>`;
-  document.getElementById("scenario-close")?.addEventListener("click", () => {
+    <ul class="story-list">${story.sentences.map((s) => `<li>${s}</li>`).join("")}</ul>`);
+}
+
+function scenarioBanner(): string {
+  return activeScenario
+    ? `<div class="scenario-banner">
+        <div><b>Scenario: ${activeScenario.title}.</b> ${activeScenario.intro(world.home.structural.shockScale)}</div>
+        <div><b>What to watch:</b> ${activeScenario.watch}</div>
+        <button type="button" class="link" data-scenario-close>Hide</button>
+      </div>`
+    : "";
+}
+
+// ------------------------------------------------------------ countries
+
+const view = new WorldView($("world-content"), {
+  world: () => world,
+  open: (i) => {
+    selectCountry(i);
+    window.scrollTo({ top: 0 });
+  },
+  pct,
+  shortMonth,
+  partyChip,
+});
+
+function renderCountryBar(): void {
+  const button = (label: string, dot: string, on: boolean, data: string, tip: string) =>
+    `<button type="button" ${data} aria-pressed="${on}" data-tip="${escapeAttr(tip)}">${dot}${label}</button>`;
+  setHtml(
+    $("country-bar"),
+    button("World", "", worldView, "data-world", "Compare the countries and see the trade between them.") +
+      world.countries
+        .map(({ def }, i) =>
+          button(
+            i === 0 ? `${def.name} (home)` : def.name,
+            `<span class="country-dot" style="--c: var(${countryColor(i)})"></span>`,
+            !worldView && i === selectedCountry,
+            `data-pick="${i}"`,
+            def.about,
+          ),
+        )
+        .join("") +
+      `<span class="muted">${worldView ? "" : world.countries[selectedCountry].def.about}</span>`,
+  );
+}
+
+/** Show one country's own dashboard. Every control then acts on that country. */
+function selectCountry(i: number): void {
+  const changed = i !== selectedCountry;
+  if (changed) {
+    minimumWagePcts[selectedCountry] = minimumWagePct;
+    minimumWagePct = minimumWagePcts[i];
+    selectedCountry = i;
+    economy = world.countries[i].economy;
+    inspector.close();
+    pickHouseholds();
+  }
+  worldView = false;
+  syncSlidersFromPolicy();
+  render();
+}
+
+function showWorld(): void {
+  worldView = true;
+  inspector.close();
+  render();
+}
+
+function wireCountries(): void {
+  $("country-bar").addEventListener("click", (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!b) return;
+    if (b.dataset.pick === undefined) showWorld();
+    else selectCountry(Number(b.dataset.pick));
+    // The bar was redrawn: keep keyboard focus on the button just used.
+    $("country-bar").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
+  document.addEventListener("click", (ev) => {
+    if (!(ev.target as HTMLElement).closest("[data-scenario-close]")) return;
     activeScenario = null;
-    renderStory();
+    render();
+  });
+
+  const wrap = document.createElement("label");
+  wrap.className = "slider";
+  const show = (v: number) => (v === 0 ? "Closed borders" : pct0(v));
+  wrap.innerHTML = `<span class="slider-head"><span>Openness to trade${tipIcon(sliderHelp.openness, "openness to trade")}</span><output>${show(world.openness)}</output></span>
+    <input type="range" min="0" max="0.8" step="0.05" value="${world.openness}" />
+    <small>Weight people give to foreign goods. 0 closes all borders.</small>`;
+  const input = wrap.querySelector("input")!;
+  input.addEventListener("input", () => {
+    world.openness = Number(input.value);
+    wrap.querySelector("output")!.textContent = show(world.openness);
+    render();
+  });
+  $("world-trade").appendChild(wrap);
+  $<HTMLInputElement>("retaliation").addEventListener("change", (ev) => {
+    world.retaliation = (ev.target as HTMLInputElement).checked;
   });
 }
 
+// ------------------------------------------------------------ unions
+
+/** The union being put together in the "new union" form. */
+const emptyDraft = (): Omit<Union, "id"> => ({ name: "", members: [], currency: false, budget: false });
+let draft = emptyDraft();
+const freshUnionNames = ["Harbour Union", "Four Seas Union", "Meridian Union", "Compass Union"];
+
+function suggestedUnionName(): string {
+  return freshUnionNames.find((n) => !world.unions.some((u) => u.name === n)) ?? "Union";
+}
+
+function unionFields(u: Omit<Union, "id">, key: string): string {
+  const members = world.countries
+    .map(({ def }, i) => {
+      const other = world.unionOf(i);
+      const elsewhere = other && String(other.id) !== key ? ` title="Now in the ${escapeAttr(other.name)}. Ticking moves it."` : "";
+      return `<label${elsewhere}><input type="checkbox" data-member="${i}"${u.members.includes(i) ? " checked" : ""} /><span class="country-dot" style="--c: var(${countryColor(i)})"></span>${def.name}</label>`;
+    })
+    .join("");
+  const option = (id: "currency" | "budget", label: string) =>
+    `<span class="toggle"><label><input type="checkbox" data-option="${id}"${u[id] ? " checked" : ""} /> ${label}</label>${tipIcon(unionHelp[id], label.toLowerCase())}</span>`;
+  return `<input type="text" maxlength="30" aria-label="Name of the union" placeholder="${suggestedUnionName()}" value="${escapeAttr(u.name)}" />
+    <div class="members">${members}</div>${option("currency", "Shared currency")}${option("budget", "Shared budget")}`;
+}
+
+function renderUnions(): void {
+  // Don't pull the box away from someone typing a name while the world runs.
+  const typing = document.activeElement;
+  if (typing instanceof HTMLInputElement && typing.type === "text" && $("unions").contains(typing)) return;
+  const existing = world.unions
+    .map(
+      (u) =>
+        `<div class="union" data-union="${u.id}">${unionFields(u, String(u.id))}<div><button type="button" data-dissolve>Dissolve</button></div></div>`,
+    )
+    .join("");
+  // Two unions of two is the most four countries can form.
+  const free = world.countries.filter((_, i) => !world.unionOf(i)).length;
+  const form =
+    world.unions.length > 0 && free < 2
+      ? ""
+      : `<div class="union" data-union="new"><b>New union</b>${unionFields(draft, "new")}<div><button type="button" class="primary" data-create${draft.members.length < 2 ? " disabled" : ""}>Create union</button></div>${draft.members.length < 2 ? '<span class="muted">Tick at least two countries.</span>' : ""}</div>`;
+  setHtml($("unions"), existing + form);
+}
+
+function wireUnions(): void {
+  const root = $("unions");
+  const card = (ev: Event) => (ev.target as HTMLElement).closest<HTMLElement>("[data-union]");
+  /** Redraw everything, then put keyboard focus back on the same control. */
+  const changed = (selector: string) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    render();
+    root.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  };
+  root.addEventListener("input", (ev) => {
+    const t = ev.target as HTMLInputElement;
+    if (t.type === "text" && card(ev)?.dataset.union === "new") draft.name = t.value;
+  });
+  root.addEventListener("change", (ev) => {
+    const t = ev.target as HTMLInputElement;
+    const key = card(ev)?.dataset.union;
+    if (!key) return;
+    const current = key === "new" ? draft : world.unions.find((u) => u.id === Number(key));
+    if (!current) return;
+    const change: Partial<Omit<Union, "id">> = {};
+    let selector = `[data-union="${key}"] `;
+    if (t.dataset.member !== undefined) {
+      const i = Number(t.dataset.member);
+      change.members = t.checked ? [...current.members, i] : current.members.filter((x) => x !== i);
+      selector += `[data-member="${i}"]`;
+    } else if (t.dataset.option) {
+      change[t.dataset.option as "currency" | "budget"] = t.checked;
+      selector += `[data-option="${t.dataset.option}"]`;
+    } else {
+      change.name = t.value;
+      selector += "input[type=text]";
+    }
+    if (key === "new") {
+      Object.assign(draft, change);
+      // Typing a name changes nothing else on screen; redrawing would swallow a click on Create.
+      if (change.name !== undefined) return;
+    } else world.updateUnion(Number(key), change);
+    changed(selector);
+  });
+  root.addEventListener("click", (ev) => {
+    const t = ev.target as HTMLElement;
+    const key = card(ev)?.dataset.union;
+    if (t.closest("[data-create]")) {
+      const u = world.createUnion({ ...draft, name: draft.name.trim() || suggestedUnionName() });
+      if (!u) return;
+      draft = emptyDraft();
+      changed(`[data-union="${u.id}"] input[type=text]`);
+    } else if (t.closest("[data-dissolve]") && key) {
+      world.dissolveUnion(Number(key));
+      changed('[data-union="new"] input[type=text]');
+    }
+  });
+}
+
+/** World settings back on their controls, after a fresh world. */
+function syncWorldControls(): void {
+  const input = $("world-trade").querySelector("input")!;
+  input.value = String(world.openness);
+  $("world-trade").querySelector("output")!.textContent = world.openness === 0 ? "Closed borders" : pct0(world.openness);
+  $<HTMLInputElement>("retaliation").checked = world.retaliation;
+}
+
+/** What this country trades with each of the others, and any special tariffs against it. */
+function renderTradeStatus(): void {
+  if (world.openness === 0) {
+    setHtml($("trade-status"), `<span class="muted">Borders are closed. Open them again in the World view.</span>`);
+    return;
+  }
+  const i = selectedCountry;
+  const lines = world.countries.map(({ def }, j) => {
+    if (j === i) return "";
+    const theirs = world.tariff(j, i);
+    const war = world.extraTariff[j][i] > 0 || world.extraTariff[i][j] > 0;
+    return `<div><span class="country-dot" style="--c: var(${countryColor(j)})"></span>${def.name}: sells us ${num(world.flow(j, i))}, buys ${num(world.flow(i, j))} a month, charges ${theirs > 0.004 ? `${pct0(theirs)} tariff` : "no tariff"}${war ? ' <span class="badge warn">tariff fight</span>' : ""}</div>`;
+  });
+  const union = world.unionOf(i);
+  const unionLine = union
+    ? `<div><b>Member of the ${union.name}</b> with ${union.members.filter((m) => m !== i).map((m) => world.countries[m].def.name).join(" and ")}: no tariffs between members${union.currency ? ", one currency" : ""}${union.budget ? ", a shared budget" : ""}. Your tariff applies to everyone else.</div>`
+    : `<div class="muted">Not in a union. You can create one in the World view.</div>`;
+  setHtml($("trade-status"), unionLine + lines.join(""));
+}
+
+/** Everything on screen now belongs to a new world. */
+function worldReplaced(country: number): void {
+  selectedCountry = country;
+  economy = world.countries[country].economy;
+  minimumWagePct = minimumWagePcts[country];
+  syncSlidersFromPolicy();
+  syncWorldControls();
+  pickHouseholds();
+  inspector.economyReplaced();
+}
+
 function render(): void {
-  $("clock").textContent = monthLabel(economy.month);
+  $("clock").textContent = monthLabel(world.month);
+  document.body.classList.toggle("world-view", worldView);
+  renderCountryBar();
+  $("shock-help").textContent = worldView
+    ? "Sudden surprises that hit every country at once."
+    : `Sudden surprises that hit ${world.countries[selectedCountry].def.name} only. In the World view they hit every country.`;
+  if (worldView) {
+    renderUnions();
+    view.render(scenarioBanner());
+    return;
+  }
   // A governing party (or an election you lost) changes policy by itself.
   if (economy.policy.government === "parties") syncSlidersFromPolicy();
   else updateGovLock();
   renderPolitics();
+  renderTradeStatus();
+  updateSharedBank();
   renderStory();
   renderKpis();
   renderMacro();
@@ -608,7 +880,7 @@ function render(): void {
 
 function advance(months: number): void {
   for (let i = 0; i < months; i++) {
-    economy.step();
+    world.step();
     inspector.record();
   }
   render();
@@ -621,7 +893,7 @@ function tick(): void {
   }
   // Scenario playback: one month per tick so the change is easy to follow, then pause.
   advance(1);
-  if (economy.month >= stopAt) setRunning(false);
+  if (world.month >= stopAt) setRunning(false);
 }
 
 function setRunning(on: boolean): void {
@@ -645,32 +917,34 @@ function currentSeed(): number {
   return Math.max(1, Math.floor(Number($<HTMLInputElement>("seed").value) || 42));
 }
 
-/** Fresh economy with default policy, two normal years, then the scenario, then play three years. */
-function startScenario(sc: Scenario): void {
+/** Fresh world with default policies, two normal years, then the scenario, then play three years. */
+function startScenario(sc: WorldScenario): void {
   setRunning(false);
-  economy = new Economy(defaultConfig({ structural: structuralFor(currentSeed()) }));
-  minimumWagePct = 0;
-  for (let i = 0; i < SCENARIO_LEAD_IN; i++) economy.step();
-  sc.apply(economy);
+  world = new World({ seed: currentSeed(), structural: modelModes[mode] });
+  minimumWagePcts = world.countries.map(() => 0);
+  for (let i = 0; i < SCENARIO_LEAD_IN; i++) world.step();
+  sc.apply(world);
   activeScenario = sc;
-  syncSlidersFromPolicy();
-  pickHouseholds();
-  inspector.economyReplaced();
+  worldView = false;
+  worldReplaced(0);
   render();
   $("story").scrollIntoView({ block: "nearest", behavior: "smooth" });
   setRunning(true);
-  stopAt = economy.month + SCENARIO_RUN;
+  stopAt = world.month + SCENARIO_RUN;
 }
 
+/** All ready-made scenarios. Those about one economy happen in the home country. */
+const allScenarios: WorldScenario[] = [...scenarios.map((sc) => ({ ...sc, apply: (w: World) => sc.apply(w.home) })), ...worldScenarios];
+
 function buildScenarios(): void {
-  $("scenarios").innerHTML = scenarios
+  $("scenarios").innerHTML = allScenarios
     .map(
       (sc) =>
         `<button type="button" data-scenario="${sc.id}" data-tip="${escapeAttr(sc.intro(modelModes[mode].shockScale ?? 1))}"><b>${sc.title}</b><span>${sc.summary}</span></button>`,
     )
     .join("");
   document.querySelectorAll<HTMLButtonElement>("[data-scenario]").forEach((b) =>
-    b.addEventListener("click", () => startScenario(scenarios.find((s) => s.id === b.dataset.scenario)!)),
+    b.addEventListener("click", () => startScenario(allScenarios.find((s) => s.id === b.dataset.scenario)!)),
   );
 }
 
@@ -698,7 +972,12 @@ function attachControlTips(): void {
 const tourSteps: TourStep[] = [
   {
     title: "Welcome to Agora",
-    text: "This is a pretend economy: 1,000 households and 60 firms going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
+    text: "This is a pretend world: four countries full of households and firms going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
+  },
+  {
+    target: "#country-bar",
+    title: "One world, four countries",
+    text: "You start in <b>Arcadia</b>, which you run. The other three have their own economies, money and elections, and they trade with you and each other. Click a country to look inside it, or <b>World</b> to compare them and join countries into unions.",
   },
   {
     target: "#scenario-section",
@@ -713,7 +992,7 @@ const tourSteps: TourStep[] = [
   {
     target: "#kpis",
     title: "The headline numbers",
-    text: "The six numbers news reports talk about. Not sure what one means? Hover over, or tap, the <b>?</b> next to it.",
+    text: "The numbers news reports talk about. Not sure what one means? Hover over, or tap, the <b>?</b> next to it.",
   },
   {
     target: ".transport",
@@ -753,6 +1032,8 @@ const tourSteps: TourStep[] = [
 
 function openTour(): void {
   setRunning(false);
+  // Most stops are on a country's page.
+  if (worldView) selectCountry(selectedCountry);
   startTour(tourSteps);
 }
 
@@ -768,23 +1049,33 @@ function pickHouseholds(): void {
 function reset(): void {
   const seed = currentSeed();
   activeScenario = null;
-  const policy = { ...economy.policy };
-  economy = new Economy(defaultConfig({ structural: structuralFor(seed), policy }));
-  // A fresh economy starts with the policy currently on the sliders; min wage re-bases on new wages.
-  if (minimumWagePct > 0) economy.setPolicy({ minimumWage: minimumWagePct * avgWageOffer() });
-  pickHouseholds();
-  inspector.economyReplaced();
+  minimumWagePcts[selectedCountry] = minimumWagePct;
+  // A fresh world starts with the policies currently on every country's sliders.
+  world = new World({
+    seed,
+    structural: modelModes[mode],
+    openness: world.openness,
+    retaliation: world.retaliation,
+    policies: world.countries.map(({ economy: e }) => ({ ...e.policy })),
+    minimumWagePcts,
+    unions: world.unions.map((u) => ({ ...u })),
+  });
+  worldReplaced(selectedCountry);
   render();
 }
 
 function downloadCsv(): void {
-  const h = economy.history;
-  const keys = Object.keys(h[0]) as Array<keyof MacroSnapshot>;
-  const rows = [keys.join(","), ...h.map((s) => keys.map((k) => s[k]).join(","))];
+  // The world view saves every country, one block of rows each; a country's page saves that country.
+  const chosen = worldView ? world.countries : [world.countries[selectedCountry]];
+  const keys = Object.keys(economy.history[0]) as Array<keyof MacroSnapshot>;
+  const rows = [
+    ["country", ...keys].join(","),
+    ...chosen.flatMap(({ def, economy: e }) => e.history.map((s) => [def.name, ...keys.map((k) => s[k])].join(","))),
+  ];
   const blob = new Blob([rows.join("\n")], { type: "text/csv" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `agora-seed${economy.structural.seed}-month${economy.month}.csv`;
+  a.download = `agora-${worldView ? "world" : world.countries[selectedCountry].def.id}-seed${world.home.structural.seed}-month${world.month}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
@@ -857,6 +1148,7 @@ function boot(): void {
   installTips();
   buildScenarios();
   buildSliders($("fiscal"), fiscal);
+  buildSliders($("trade"), trade);
   buildSliders($("monetary"), monetary);
   buildSliders($("markets"), markets);
   updateRuleVisibility();
@@ -865,6 +1157,8 @@ function boot(): void {
   pickHouseholds();
   wireZoom();
   wirePolitics();
+  wireCountries();
+  wireUnions();
 
   $("play").addEventListener("click", () => setRunning(!running));
   $("step").addEventListener("click", () => advance(1));
@@ -899,7 +1193,9 @@ function boot(): void {
   });
   document.querySelectorAll<HTMLButtonElement>("[data-shock]").forEach((b) =>
     b.addEventListener("click", () => {
-      economy.applyShock(b.dataset.shock as ShockKind);
+      const kind = b.dataset.shock as ShockKind;
+      if (worldView) world.applyShock(kind);
+      else economy.applyShock(kind);
       syncSlidersFromPolicy();
       renderEvents();
     }),
@@ -917,7 +1213,7 @@ function boot(): void {
     }
     setRunning(false);
     reset();
-    economy.log(`Switched to the ${mode} model and started a fresh economy.`);
+    for (const c of world.countries) c.economy.log(`Switched to the ${mode} model and started a fresh economy.`);
     buildScenarios();
     attachControlTips();
     render();

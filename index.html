@@ -10,7 +10,7 @@
     <header class="topbar">
       <div class="brand">
         <h1>Agora</h1>
-        <p>An economy built from 1,000 households, 60 firms, a bank, a government and a central bank. Every macro number below is added up from their individual decisions.</p>
+        <p>Four countries that trade, each built from hundreds of households and firms, a bank, a government and a central bank. Every number below is added up from their individual decisions.</p>
       </div>
       <div class="transport">
         <button id="play" class="primary">▶ Run</button>
@@ -46,14 +46,27 @@
       </div>
     </header>
 
+    <nav class="country-bar" id="country-bar" aria-label="Choose the world or one country"></nav>
+
     <main class="layout">
       <aside class="controls">
         <section id="scenario-section">
           <h2>Try a scenario</h2>
-          <p class="section-help">New to economics? Pick one. We start a fresh economy, play two normal years, then make the change and play three more so you can watch what happens.</p>
+          <p class="section-help">New to economics? Pick one. We start a fresh world, play two normal years, then make the change and play three more so you can watch what happens.</p>
           <div id="scenarios" class="scenarios"></div>
         </section>
-        <section id="politics-section">
+        <section id="world-trade-section" data-view="world">
+          <h2>World trade</h2>
+          <p class="section-help">How freely goods cross borders. Each country's own tariff is on its page.</p>
+          <div id="world-trade"></div>
+          <span class="toggle"><label id="retaliation-label"><input type="checkbox" id="retaliation" checked /> Governments answer tariffs with tariffs</label></span>
+        </section>
+        <section id="union-section" data-view="world">
+          <h2>Unions</h2>
+          <p class="section-help">Join countries together. Members trade without tariffs, and can share a currency, a budget, or both. A country can be in one union at a time.</p>
+          <div id="unions" class="unions"></div>
+        </section>
+        <section id="politics-section" data-view="country">
           <h2>Politics</h2>
           <p class="section-help">Who sets taxes and spending, and what voters think of it.</p>
           <label class="field" id="gov-mode-label">Who runs the government
@@ -79,26 +92,33 @@
             <div id="party-cards"></div>
           </details>
         </section>
-        <section id="fiscal-section">
+        <section id="fiscal-section" data-view="country">
           <h2>Fiscal policy</h2>
           <p class="section-help">What the government taxes and spends, and how it shares money out.</p>
           <p id="fiscal-locked" class="locked-note" hidden></p>
           <div id="fiscal"></div>
         </section>
-        <section>
+        <section id="trade-section" data-view="country">
+          <h2>Trade</h2>
+          <p class="section-help">Buying from and selling to the other countries.</p>
+          <div id="trade"></div>
+          <div id="trade-status" class="trade-status"></div>
+        </section>
+        <section data-view="country">
           <h2>Monetary policy</h2>
           <p class="section-help">How the central bank sets interest rates.</p>
           <span class="toggle"><label><input type="checkbox" id="taylor" checked /> Central bank sets rates automatically</label><span id="taylor-tip"></span></span>
+          <p id="shared-bank" class="locked-note" hidden></p>
           <div id="monetary"></div>
         </section>
-        <section>
+        <section data-view="country">
           <h2>Markets &amp; banks</h2>
           <p class="section-help">Rules for jobs, banks and how people feel.</p>
           <div id="markets"></div>
         </section>
         <section id="shock-section">
           <h2>Shocks</h2>
-          <p class="section-help">Sudden surprises. Try one while the economy is running.</p>
+          <p class="section-help" id="shock-help"></p>
           <div class="shocks">
             <button data-shock="productivityBoom">Technology boom</button>
             <button data-shock="supplyShock">Supply shock</button>
@@ -108,13 +128,14 @@
             <button data-shock="confidenceRestore">Restore confidence</button>
           </div>
         </section>
-        <section>
+        <section data-view="country">
           <h2>Timeline of changes</h2>
           <ol id="events" class="events"></ol>
         </section>
       </aside>
 
-      <div class="content">
+      <div class="content" id="world-content" data-view="world"></div>
+      <div class="content" id="country-content" data-view="country">
         <section class="card story" id="story" aria-live="polite"></section>
         <section class="kpis" id="kpis"></section>
 
@@ -140,7 +161,7 @@
         </section>
         <section class="grid micro">
           <figure class="card">
-            <figcaption><h3>Household wealth</h3><p>How cash savings are spread across the 1,000 households.</p></figcaption>
+            <figcaption><h3>Household wealth</h3><p>How cash savings are spread across all households.</p></figcaption>
             <div class="plot"><canvas id="wealth-hist"></canvas></div>
           </figure>
           <figure class="card">
@@ -174,10 +195,11 @@
               <li><b>Labour market.</b> Firms lay off surplus workers. Unemployed households apply to a few firms and take the best offer above their reservation wage, which falls the longer they are out of work. Some employed workers also look for better pay.</li>
               <li><b>Production and pay.</b> Output is labour times productivity. Wages are taxed. The unemployed receive benefits.</li>
               <li><b>Interest.</b> Firms pay interest on loans; households earn interest on savings; the government pays interest on its debt.</li>
-              <li><b>Goods market.</b> Each household spends part of its income and wealth (less when real interest rates are high or confidence is low), visiting a few firms and buying from the cheapest first. The government buys its share. Firms buy investment goods from each other, more when busy and when borrowing is cheap. Investment raises their productivity.</li>
+              <li><b>Goods market.</b> Each household spends part of its income and wealth (less when real interest rates are high or confidence is low), visiting a few firms and buying from the cheapest first. Part of the money goes to firms in other countries, more when their goods are cheap after the exchange rate and any tariff. The government buys its share at home. Firms buy investment goods from each other, more when busy and when borrowing is cheap. Investment raises their productivity.</li>
               <li><b>Firms close the books.</b> They pay corporate tax, repay loans and pay dividends to owners. Prices are set as a markup over unit labour cost; the markup rises when goods sell out and falls when stock piles up, and competition pulls it back toward normal.</li>
               <li><b>Exit and entry.</b> Insolvent firms go bankrupt: workers lose their jobs and the bank writes off the debt. Investors fund a new firm in its place.</li>
             </ol>
+            <p><b>Between countries.</b> Each country has its own money, central bank and government. Currencies float: one gets weaker when prices at home rise faster than abroad, and stronger when it pays higher interest or sells more abroad than it buys. Governments run by a party answer unusually high tariffs with their own. Countries in a union trade without tariffs. If they share a currency, one central bank sets a single interest rate for all of them, and prices that drift apart can no longer be put right by the exchange rate. If they share a budget, each pays in 2% of its GDP, and the money is shared out per person, with more for members with high unemployment. People and savings don't move between countries, and all goods are of one kind, so the model shows how slumps, tariffs and currencies spread, but not the gains from countries specialising in different things.</p>
             <p>All money moves between agents through a single payment function, so the books always balance: the sum of every account stays exactly constant. Government debt is the counterpart of private savings.</p>
           </div>
         </details>

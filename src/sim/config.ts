@@ -108,6 +108,8 @@ export interface PolicyConfig {
   wealthTax: number;
   /** Monthly payment to every household, as a share of the average wage (0 = none). */
   basicIncome: number;
+  /** Tax on goods bought from other countries, on top of their price (0 = none). */
+  importTariff: number;
   /**
    * Who sets taxes and spending:
    * - "you": the dashboard user, no elections;
@@ -186,6 +188,7 @@ export const defaultPolicy: PolicyConfig = {
   taxFreeAllowance: 0,
   wealthTax: 0,
   basicIncome: 0,
+  importTariff: 0,
   government: "you",
   independentCentralBank: true,
   electionEvery: 48,
