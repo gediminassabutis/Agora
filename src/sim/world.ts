@@ -1,7 +1,8 @@
 import type { Firm } from "./agents.ts";
 import { defaultConfig, type PolicyConfig, type StructuralConfig } from "./config.ts";
+import { type CountryDef, countryDefs, type CountrySpec, makeCountry, MAX_COUNTRIES } from "./countries.ts";
 import { Economy, type ShockKind } from "./economy.ts";
-import { type PartyId, platformWith } from "./politics.ts";
+import { platformWith } from "./politics.ts";
 import { Rng } from "./rng.ts";
 import { allSystems, type Systems } from "./systems.ts";
 
@@ -20,78 +21,17 @@ import { allSystems, type Systems } from "./systems.ts";
  * Countries can also form unions (see `Union`): free trade between members and,
  * optionally, a shared currency and a shared budget.
  *
+ * Users can add countries of their own while the world runs, and remove them
+ * again (see `addCountry`).
+ *
  * With `openness` at 0 each country runs exactly as it would alone.
  */
-
-export interface CountryDef {
-  id: string;
-  name: string;
-  /** One line on what sets the country apart. */
-  about: string;
-  households: number;
-  firms: number;
-  /** Output per worker compared with the home country. */
-  productivity: number;
-  /** Multiplies the normal rate of technical progress. */
-  progress: number;
-  /** Party in office at the start; null = the dashboard user decides. */
-  party: PartyId | null;
-  policy?: Partial<PolicyConfig>;
-  /** Months from the start to the first election, so countries don't all vote at once. */
-  firstElection: number;
-}
-
-export const countryDefs: CountryDef[] = [
-  {
-    id: "arcadia",
-    name: "Arcadia",
-    about: "Your country: middle-sized and middle-income.",
-    households: 1000,
-    firms: 60,
-    productivity: 1,
-    progress: 1,
-    party: null,
-    firstElection: 48,
-  },
-  {
-    id: "borealis",
-    name: "Borealis",
-    about: "Rich and high-tech, with high pay and a generous state.",
-    households: 700,
-    firms: 42,
-    productivity: 1.3,
-    progress: 1,
-    party: "fairness",
-    firstElection: 20,
-  },
-  {
-    id: "cassara",
-    name: "Cassara",
-    about: "Big, with lower pay, and catching up fast.",
-    households: 1400,
-    firms: 84,
-    productivity: 0.65,
-    progress: 2,
-    party: "enterprise",
-    firstElection: 32,
-  },
-  {
-    id: "dorvan",
-    name: "Dorvan",
-    about: "Small, and its politicians lean on the central bank, so prices rise faster.",
-    households: 600,
-    firms: 36,
-    productivity: 0.9,
-    progress: 1,
-    party: "enterprise",
-    policy: { independentCentralBank: false },
-    firstElection: 44,
-  },
-];
 
 export interface Country {
   def: CountryDef;
   economy: Economy;
+  /** Fixed place among `MAX_COUNTRIES`, kept when other countries come and go. Decides the country's colour and luck. */
+  slot: number;
 }
 
 /**
@@ -121,6 +61,8 @@ export interface WorldConfig {
   openness?: number;
   /** Whether party-run governments answer high tariffs with their own. */
   retaliation?: boolean;
+  /** Countries on top of the usual ones, there from the start. */
+  added?: CountrySpec[];
   /** Starting policy per country, instead of the defaults. */
   policies?: PolicyConfig[];
   /** Minimum wage per country as a share of its average wage, applied at month 0. */
@@ -154,13 +96,15 @@ export class World {
   private unionList: Union[] = [];
   private nextUnionId = 1;
   /** ln of each currency's value; only differences between countries mean anything. */
-  private readonly lnValue: number[];
+  private readonly lnValue: number[] = [];
   /** extraTariff[i][j]: what i charges on goods from j on top of its normal tariff. */
   readonly extraTariff: number[][];
   private readonly grievanceMonths: number[][];
+  private readonly config: WorldConfig;
   /** Share of private spending country i sends to country j. */
   private readonly shares: number[][];
-  private readonly size: number[];
+  /** Share of the world economy, from people and output per worker. */
+  private size: number[];
   private readonly rng: Rng;
   /** The part of lnValue that isn't explained by price levels: how dear the country is for foreigners. */
   private readonly realValue: number[];
@@ -170,63 +114,147 @@ export class World {
   private flows: number[][][] = [];
 
   constructor(config: WorldConfig) {
+    this.config = config;
     this.openness = config.openness ?? DEFAULT_OPENNESS;
     this.retaliation = config.retaliation ?? true;
     this.rng = new Rng((config.seed ^ 0x7ade_0001) >>> 0);
-    const base = defaultConfig({ structural: config.structural }).structural;
+    const { burnInMonths } = defaultConfig({ structural: config.structural }).structural;
     const systems = { ...allSystems(true), ...config.systems };
 
-    this.countries = countryDefs.map((def, i) => {
-      const platform = def.party ? platformWith(def.party, systems) : null;
-      const { minimumWagePct: _, ...levers } = platform ?? { minimumWagePct: 0 };
-      const policy: Partial<PolicyConfig> = config.policies
-        ? { ...config.policies[i], minimumWage: 0 }
-        : { ...levers, ...(def.party ? { government: "parties" as const } : {}), ...def.policy };
-      const economy = new Economy(
-        defaultConfig({
-          structural: {
-            ...base,
-            seed: config.seed + 1000 * i,
-            burnInMonths: 0, // the world settles together, below
-            households: def.households,
-            firms: def.firms,
-            initialProductivity: base.initialProductivity * def.productivity,
-            initialWage: base.initialWage * def.productivity,
-            initialHouseholdCash: base.initialHouseholdCash * def.productivity,
-            initialFirmCash: base.initialFirmCash * def.productivity,
-            productivityGrowth: base.productivityGrowth * def.progress,
-          },
-          policy,
-          systems,
-        }),
-      );
-      return { def, economy };
-    });
+    this.countries = countryDefs.map((def, i) => this.build(def, i, systems, 0, config.policies?.[i]));
+    for (const spec of (config.added ?? []).slice(0, MAX_COUNTRIES - countryDefs.length)) {
+      const slot = this.countries.length;
+      this.countries.push(this.build(this.define(spec, slot), slot, systems, 0, config.policies?.[slot]));
+    }
 
     const n = this.countries.length;
     const grid = () => Array.from({ length: n }, () => new Array<number>(n).fill(0));
-    this.lnValue = new Array<number>(n).fill(0);
+    this.lnValue.push(...new Array<number>(n).fill(0));
     this.realValue = new Array<number>(n).fill(0);
     this.baseStrength = new Array<number>(n).fill(1);
     this.extraTariff = grid();
     this.grievanceMonths = grid();
     this.shares = grid();
-    const weight = countryDefs.map((d) => d.households * d.productivity);
-    const total = weight.reduce((a, w) => a + w, 0);
-    this.size = weight.map((w) => w / total);
-
-    this.countries.forEach((c, i) => {
-      c.economy.foreign = { buy: (buyer, budget) => this.buyAbroad(i, buyer, budget) };
-    });
+    this.size = this.sizes();
+    for (const c of this.countries) this.openBorders(c);
 
     for (const u of config.unions ?? []) this.createUnion(u);
-    for (let m = 0; m < base.burnInMonths; m++) this.step();
+    for (let m = 0; m < burnInMonths; m++) this.step();
     this.countries.forEach(({ def, economy }, i) => {
       this.baseStrength[i] = economy.currency;
       economy.rebase();
       if (!config.policies) economy.politics.monthsToElection = def.firstElection;
       const pct = config.minimumWagePcts?.[i] ?? 0;
       if (pct > 0) economy.setPolicy({ minimumWage: pct * economy.averageWageOffer() });
+    });
+  }
+
+  /** A country's economy, settled on its own for `burnInMonths` first. Without `policy` it gets its party's, or the defaults. */
+  private build(def: CountryDef, slot: number, systems: Systems, burnInMonths: number, policy?: PolicyConfig): Country {
+    const { seed, structural } = this.config;
+    const base = defaultConfig({ structural }).structural;
+    const platform = def.party ? platformWith(def.party, systems) : null;
+    const { minimumWagePct: _, ...levers } = platform ?? { minimumWagePct: 0 };
+    const start: Partial<PolicyConfig> = policy
+      ? { ...policy, minimumWage: 0 }
+      : { ...levers, ...(def.party ? { government: "parties" as const } : {}), ...def.policy };
+    const economy = new Economy(
+      defaultConfig({
+        structural: {
+          ...base,
+          seed: seed + 1000 * slot,
+          burnInMonths,
+          households: def.households,
+          firms: def.firms,
+          initialProductivity: base.initialProductivity * def.productivity,
+          initialWage: base.initialWage * def.productivity,
+          initialHouseholdCash: base.initialHouseholdCash * def.productivity,
+          initialFirmCash: base.initialFirmCash * def.productivity,
+          productivityGrowth: base.productivityGrowth * def.progress,
+        },
+        policy: start,
+        systems,
+      }),
+    );
+    return { def, economy, slot };
+  }
+
+  private define(spec: CountrySpec, slot: number): CountryDef {
+    // Spread out first elections between those of the other countries.
+    return makeCountry(spec, this.countries.map((c) => c.def.name), ((slot * 10) % 48) + 6);
+  }
+
+  private openBorders(c: Country): void {
+    c.economy.foreign = { buy: (buyer, budget) => this.buyAbroad(this.countries.indexOf(c), buyer, budget) };
+  }
+
+  private sizes(): number[] {
+    const weight = this.countries.map(({ def }) => def.households * def.productivity);
+    const total = weight.reduce((a, w) => a + w, 0);
+    return weight.map((w) => w / total);
+  }
+
+  // ---------------------------------------------------------------- countries joining and leaving
+
+  /** The countries on top of the usual ones, as they were asked for. */
+  get added(): CountrySpec[] {
+    return this.countries
+      .slice(countryDefs.length)
+      .map(({ def: { name, households, productivity, progress, party } }) => ({ name, households, productivity, progress, party }));
+  }
+
+  /**
+   * A new country opens its borders to the rest. Until now it lived on its own:
+   * its past is simulated without trade, so it arrives settled and with as long
+   * a history as the others. Returns null when the world is full.
+   */
+  addCountry(spec: CountrySpec): Country | null {
+    if (this.countries.length >= MAX_COUNTRIES) return null;
+    let slot = countryDefs.length;
+    while (this.countries.some((c) => c.slot === slot)) slot++;
+    const { burnInMonths } = defaultConfig({ structural: this.config.structural }).structural;
+    const c = this.build(this.define(spec, slot), slot, { ...this.systems }, burnInMonths);
+    c.economy.politics.monthsToElection = c.def.firstElection;
+    for (let m = this.month; m > 0; m--) c.economy.step();
+
+    const lastPrice = (e: Economy) => Math.log(e.history[e.history.length - 1].producerPrice);
+    const worldPrice = this.countries.reduce((a, x, i) => a + this.size[i] * (lastPrice(x.economy) + this.lnValue[i]), 0);
+    for (const table of [this.extraTariff, this.grievanceMonths, this.shares, ...this.flows]) {
+      for (const row of table) row.push(0);
+      table.push(new Array<number>(this.countries.length + 1).fill(0));
+    }
+    this.countries.push(c);
+    // Its money starts at the rate that makes its goods cost the same as everyone else's.
+    this.lnValue.push(worldPrice - lastPrice(c.economy));
+    this.realValue.push(this.realValue.reduce((a, v, i) => a + this.size[i] * v, 0));
+    this.baseStrength.push(1);
+    this.resize();
+    this.openBorders(c);
+    this.tell(this.countries.map((_, i) => i), `Trade: ${c.def.name} opens its borders and starts trading with the other countries.`);
+    return c;
+  }
+
+  /** Take an added country out again. The usual ones always stay, because scenarios count on them. */
+  removeCountry(i: number): boolean {
+    if (i < countryDefs.length || !this.countries[i]) return false;
+    this.leaveUnion(i);
+    const [gone] = this.countries.splice(i, 1);
+    for (const u of this.unionList) u.members = u.members.map((m) => (m > i ? m - 1 : m));
+    for (const table of [this.extraTariff, this.grievanceMonths, this.shares, ...this.flows]) {
+      table.splice(i, 1);
+      for (const row of table) row.splice(i, 1);
+    }
+    for (const list of [this.lnValue, this.realValue, this.baseStrength]) list.splice(i, 1);
+    this.resize();
+    this.tell(this.countries.map((_, k) => k), `Trade: ${gone.def.name} closes its borders and leaves the world.`);
+    return true;
+  }
+
+  /** Who counts as "the others" has changed: keep every currency's index where it was, so it doesn't jump. */
+  private resize(): void {
+    this.size = this.sizes();
+    this.countries.forEach(({ economy }, i) => {
+      this.baseStrength[i] = this.strength(i) / economy.currency;
     });
   }
 
@@ -538,12 +566,16 @@ export class World {
       this.realValue[i] = this.lnValue[i] - meanPrice + lnPrice[i];
     }
     this.countries.forEach(({ economy }, i) => {
-      let others = 0;
-      for (let j = 0; j < now.length; j++) if (j !== i) others += this.lnValue[j] * this.size[j];
-      const value = Math.exp(this.lnValue[i] - others / (1 - this.size[i]));
-      economy.currency = value / this.baseStrength[i];
+      economy.currency = this.strength(i) / this.baseStrength[i];
       now[i].currency = economy.currency;
     });
+  }
+
+  /** What country i's money is worth against the average of the others'. */
+  private strength(i: number): number {
+    let others = 0;
+    for (let j = 0; j < this.countries.length; j++) if (j !== i) others += this.lnValue[j] * this.size[j];
+    return Math.exp(this.lnValue[i] - others / (1 - this.size[i]));
   }
 
   // ---------------------------------------------------------------- tariffs

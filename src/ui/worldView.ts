@@ -1,4 +1,4 @@
-import type { World } from "../sim/world.ts";
+import type { Country, World } from "../sim/world.ts";
 import { growth, recent, tellWorldStory } from "../sim/worldStory.ts";
 import { parties } from "../sim/politics.ts";
 import { LineChart } from "./chart.ts";
@@ -7,7 +7,7 @@ import { escapeAttr, tipIcon } from "./tips.ts";
 /** The dashboard's top level: every country side by side, the trade between them and their currencies. */
 
 /** Each country keeps its colour everywhere. */
-export const countryColor = (i: number) => `--country-${i + 1}`;
+export const countryColor = (c: Country) => `--country-${c.slot + 1}`;
 
 export interface WorldViewHooks {
   world: () => World;
@@ -102,13 +102,26 @@ function movingAverage(v: number[], n: number): number[] {
   });
 }
 
-/** Where each country sits on the trade map, in its 640×330 drawing. */
-const spots = [
-  { x: 150, y: 88 },
-  { x: 490, y: 88 },
-  { x: 490, y: 246 },
-  { x: 150, y: 246 },
-];
+/** Where each of `n` countries sits on the trade map, and how big the drawing is. */
+function mapLayout(n: number): { width: number; height: number; spots: Array<{ x: number; y: number }> } {
+  if (n <= 4) {
+    const spots = [
+      { x: 150, y: 88 },
+      { x: 490, y: 88 },
+      { x: 490, y: 246 },
+      { x: 150, y: 246 },
+    ];
+    return { width: 640, height: 330, spots };
+  }
+  // More countries stand in a ring, starting at the top left.
+  const width = 760;
+  const height = 520;
+  const spots = Array.from({ length: n }, (_, k) => {
+    const angle = (2 * Math.PI * (k - 0.5)) / n - Math.PI / 2;
+    return { x: width / 2 + 230 * Math.cos(angle), y: height / 2 + 175 * Math.sin(angle) };
+  });
+  return { width, height, spots };
+}
 
 export class WorldView {
   private readonly charts: Array<{ def: CompareDef; chart: LineChart }> = [];
@@ -176,10 +189,11 @@ export class WorldView {
     this.set("trade-table", this.tradeTable(w));
     for (const { def, chart } of this.charts) {
       chart.setData(
-        w.countries.map(({ def: c, economy }, i) => {
+        w.countries.map((country) => {
+          const { def: c, economy } = country;
           // Average over the kept pre-start months too, so the first year isn't jumpy.
           const all = movingAverage(economy.history.map((s) => def.get(s, c.households)), def.smooth);
-          return { label: c.name, color: countryColor(i), values: all.filter((_, k) => economy.history[k].month >= 0) };
+          return { label: c.name, color: countryColor(country), values: all.filter((_, k) => economy.history[k].month >= 0) };
         }),
       );
     }
@@ -198,6 +212,7 @@ export class WorldView {
 
   private map(w: World): string {
     const cs = w.countries;
+    const { width: mapWidth, height: mapHeight, spots } = mapLayout(cs.length);
     const size = cs.map((c) => recent(c, "realGdp"));
     const largest = Math.max(...size);
     const radius = size.map((s) => 26 + 20 * Math.sqrt(s / largest));
@@ -227,29 +242,33 @@ export class WorldView {
         const head = `${(q.x + vx * 9).toFixed(1)},${(q.y + vy * 9).toFixed(1)} ${(q.x - vy * hw).toFixed(1)},${(q.y + vx * hw).toFixed(1)} ${(q.x + vy * hw).toFixed(1)},${(q.y - vx * hw).toFixed(1)}`;
         const tariff = w.tariff(j, i);
         const tip = `${cs[i].def.name} sells ${amount(units)} goods a month to ${cs[j].def.name}${tariff > 0.004 ? `, which charges a ${pct0(tariff)} tariff` : ""}.`;
-        lines += `<g class="flow" data-tip="${escapeAttr(tip)}" style="--c: var(${countryColor(i)})"><path class="hit" d="${d}"/><path class="line" d="${d}" stroke-width="${width.toFixed(1)}"/><polygon points="${head}"/></g>`;
+        lines += `<g class="flow" data-tip="${escapeAttr(tip)}" style="--c: var(${countryColor(cs[i])})"><path class="hit" d="${d}"/><path class="line" d="${d}" stroke-width="${width.toFixed(1)}"/><polygon points="${head}"/></g>`;
       }
     }
     // Members of a union wear a dashed ring, labelled with its name.
     const nodes = cs
       .map((c, i) => {
         const { x, y } = spots[i];
-        const right = x > 320;
-        const tx = right ? x + radius[i] + 10 : x - radius[i] - 10;
+        // Names go on the outside, clear of the lines: above or below for countries near the middle.
+        const middle = Math.abs(x - mapWidth / 2) < 40;
+        const right = x > mapWidth / 2;
+        const tx = (middle ? x : right ? x + radius[i] + 10 : x - radius[i] - 10).toFixed(1);
+        const ty = !middle ? y : y < mapHeight / 2 ? y - radius[i] - 38 : y + radius[i] + 24;
+        const anchor = middle ? "middle" : right ? "start" : "end";
         const b = recent(c, "tradeBalance");
         const note = w.openness === 0 ? "no trade" : `${b >= 0 ? "surplus" : "deficit"} ${pct1(Math.abs(b))}`;
         const union = w.unionOf(i);
-        const ring = union ? `<circle class="union-link" cx="${x}" cy="${y}" r="${(radius[i] + 4).toFixed(1)}"/>` : "";
+        const ring = union ? `<circle class="union-link" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(radius[i] + 4).toFixed(1)}"/>` : "";
         const unionLabel = union
-          ? `<text x="${tx}" y="${y + 29}" text-anchor="${right ? "start" : "end"}" class="note">${union.name.length > 16 ? `${union.name.slice(0, 15)}…` : union.name}</text>`
+          ? `<text x="${tx}" y="${(ty + 29).toFixed(1)}" text-anchor="${anchor}" class="note">${union.name.length > 16 ? `${union.name.slice(0, 15)}…` : union.name}</text>`
           : "";
         return `<g class="node" data-country="${i}" tabindex="0" role="button" aria-label="Open ${c.def.name}" data-tip="${escapeAttr(`${c.def.about} Click to open.`)}">
-          <circle cx="${x}" cy="${y}" r="${radius[i].toFixed(1)}" style="--c: var(${countryColor(i)})"/>
-          <text x="${tx}" y="${y - 4}" text-anchor="${right ? "start" : "end"}" class="name">${c.def.name}</text>
-          <text x="${tx}" y="${y + 13}" text-anchor="${right ? "start" : "end"}" class="note">${note}</text>${ring}${unionLabel}</g>`;
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${radius[i].toFixed(1)}" style="--c: var(${countryColor(c)})"/>
+          <text x="${tx}" y="${(ty - 4).toFixed(1)}" text-anchor="${anchor}" class="name">${c.def.name}</text>
+          <text x="${tx}" y="${(ty + 13).toFixed(1)}" text-anchor="${anchor}" class="note">${note}</text>${ring}${unionLabel}</g>`;
       })
       .join("");
-    return `<svg viewBox="0 0 640 330" role="group" aria-label="Trade between the countries">${lines}${nodes}</svg>`;
+    return `<svg viewBox="0 0 ${mapWidth} ${mapHeight}" role="group" aria-label="Trade between the countries">${lines}${nodes}</svg>`;
   }
 
   private table(w: World): string {
@@ -259,7 +278,7 @@ export class WorldView {
       const inc = e.politics.incumbent;
       const g = growth(c);
       return `<tr class="clickable" data-country="${i}" tabindex="0" title="Open ${c.def.name}">
-        <td><span class="country-dot" style="--c: var(${countryColor(i)})"></span><b>${c.def.name}</b></td>
+        <td><span class="country-dot" style="--c: var(${countryColor(c)})"></span><b>${c.def.name}</b></td>
         <td data-system="politics">${partyChip(inc)}</td><td>${w.unionOf(i)?.name ?? "–"}</td><td>${c.def.households.toLocaleString("en-GB")}</td><td>${(recent(c, "realGdp") / c.def.households).toFixed(0)}</td>
         <td>${Number.isFinite(g) ? pct(g) : "–"}</td><td>${pct(recent(c, "inflation"))}</td><td>${pct(recent(c, "unemployment"))}</td>
         <td>${pct(recent(c, "policyRate"))}</td><td>${pct(recent(c, "debtToGdp"), 0)}</td><td>${pct(recent(c, "tradeBalance"))}</td>
@@ -279,7 +298,7 @@ export class WorldView {
             ? `<td class="muted">–</td>`
             : `<td>${Math.round(w.flow(i, j)).toLocaleString("en-GB")} <span class="muted">(${pct0(w.tariff(j, i))} tariff)</span></td>`,
         );
-        return `<tr><td><span class="country-dot" style="--c: var(${countryColor(i)})"></span>${a.def.name} sells</td>${cells.join("")}</tr>`;
+        return `<tr><td><span class="country-dot" style="--c: var(${countryColor(a)})"></span>${a.def.name} sells</td>${cells.join("")}</tr>`;
       })
       .join("");
     return `<thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody>`;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultConfig, modelModes } from "../src/sim/config.ts";
+import { countryIdeas, MAX_COUNTRIES } from "../src/sim/countries.ts";
 import { Economy, type MacroSnapshot } from "../src/sim/economy.ts";
 import { SCENARIO_LEAD_IN, worldScenarios } from "../src/sim/scenarios.ts";
 import { tellStory } from "../src/sim/story.ts";
@@ -165,6 +166,79 @@ describe("unions", () => {
     expect(w.unionOf(3)?.name).toBe("Old");
     expect(w.month).toBe(0);
     run(w, 6);
+    expectBalanced(w);
+  });
+});
+
+describe("adding countries", () => {
+  const [elmora, farrow] = countryIdeas;
+
+  it("joins a running world with a history as long as the others', then trades", () => {
+    const w = run(make(5), 18);
+    const before = w.countries.map((c) => c.economy.currency);
+    const i = w.countries.length;
+    const c = w.addCountry(elmora)!;
+    expect(c.economy.month).toBe(w.month);
+    expect(c.economy.history.map((s) => s.month)).toEqual(w.home.history.map((s) => s.month));
+    // Its goods cost about what everyone else's do, and nobody's currency index jumps.
+    const price = (k: number) => w.countries[k].economy.history.at(-1)!.producerPrice;
+    expect((price(i) * w.rate(0, i)) / price(0)).toBeGreaterThan(0.7);
+    expect((price(i) * w.rate(0, i)) / price(0)).toBeLessThan(1.4);
+    run(w, 1);
+    before.forEach((v, k) => expect(Math.abs(w.countries[k].economy.currency / v - 1)).toBeLessThan(0.05));
+    expect(Math.abs(c.economy.currency - 1)).toBeLessThan(0.05);
+    run(w, 23);
+    expect(w.flow(i, 0)).toBeGreaterThan(0);
+    expect(w.flow(0, i)).toBeGreaterThan(0);
+    expect(avg(w, i, "unemployment", 12)).toBeLessThan(0.2);
+    expect(tellWorldStory(w).sentences.join(" ")).not.toMatch(/NaN|undefined/);
+    expectBalanced(w);
+  });
+
+  it("can join a union, and leaves cleanly, with the others keeping their places", () => {
+    const w = run(make(6), 6);
+    const a = w.countries.length;
+    w.addCountry(elmora);
+    const last = w.addCountry(farrow)!;
+    w.createUnion({ name: "Old", members: [0, a], currency: true, budget: true });
+    const u = w.createUnion({ name: "New", members: [1, a, a + 1], currency: true, budget: true })!;
+    run(w, 6);
+    const flow = w.flow(a + 1, 0);
+    const rate = w.rate(0, a + 1);
+    expect(w.removeCountry(a)).toBe(true);
+    expect(w.countries[a]).toBe(last);
+    expect(last.slot).toBe(a + 1);
+    expect(u.members).toEqual([1, a]);
+    expect(w.flow(a, 0)).toBe(flow);
+    expect(w.rate(0, a)).toBe(rate);
+    run(w, 12);
+    expect(w.countries[a].economy.centralBank.rate).toBe(w.countries[1].economy.centralBank.rate);
+    expectBalanced(w);
+    // The free place is used again.
+    expect(w.addCountry(elmora)!.slot).toBe(a);
+  });
+
+  it("keeps the usual countries, stops when full and starts a fresh world with the added ones", () => {
+    const w = make(3);
+    expect(w.removeCountry(0)).toBe(false);
+    expect(w.removeCountry(9)).toBe(false);
+    for (const idea of countryIdeas) expect(w.addCountry(idea)).not.toBeNull();
+    expect(w.countries).toHaveLength(MAX_COUNTRIES);
+    expect(w.addCountry(elmora)).toBeNull();
+    const fresh = make(3, { added: w.added });
+    expect(fresh.countries.map((c) => c.def)).toEqual(w.countries.map((c) => c.def));
+    run(fresh, 24);
+    expectBalanced(fresh);
+  });
+
+  it("tidies up odd names and numbers", () => {
+    const w = make(3);
+    const c = w.addCountry({ name: ' <b>"Arcadia",', households: 1e9, productivity: NaN, progress: -1, party: "pirates" as never })!;
+    expect(c.def.name).not.toMatch(/[<>"&,]/);
+    expect(c.def).toMatchObject({ households: 1500, productivity: 1, progress: 0.5, party: null });
+    expect(w.addCountry({ ...elmora, name: "arcadia" })!.def.name).toBe("arcadia 2");
+    expect(w.addCountry({ ...elmora, name: "  " })!.def.name).toBe("Newland");
+    run(w, 3);
     expectBalanced(w);
   });
 });

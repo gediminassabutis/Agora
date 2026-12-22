@@ -51,6 +51,18 @@ export const sliderHelp: Record<string, string> = {
     "How upbeat households feel about the future. 1.00 is normal. Below 1 people worry and save more; above 1 they spend more freely.",
 };
 
+/** The choices when adding a country. */
+export const addCountryHelp = {
+  households:
+    "How many households live there. Arcadia has 1,000. A bigger country buys and sells more, so its booms and slumps matter more to its neighbours.",
+  productivity:
+    "How much each worker makes at the start, compared with Arcadia. 50% is a poor country with low pay, 150% a rich one with high pay.",
+  progress:
+    "How fast its workers get better at what they do. A country that catches up fast grows quicker than the others and can overtake them.",
+  party:
+    "Who sets its taxes and spending. A party can lose power at elections. If you choose yourself, open the country to move its sliders.",
+};
+
 /** What each part of a union does. */
 export const unionHelp = {
   currency:

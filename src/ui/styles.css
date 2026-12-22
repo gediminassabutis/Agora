@@ -11,11 +11,15 @@
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
-  /* One colour per country, told apart by colour-blind readers in any pairing. */
+  /* One colour per country. The first four can be told apart by colour-blind readers in any pairing; the rest only next to each other, so charts name their lines too. */
   --country-1: #257de0;
   --country-2: #f47230;
   --country-3: #00b894;
   --country-4: #b0439a;
+  --country-5: #f2a600;
+  --country-6: #6a4ce2;
+  --country-7: #008a17;
+  --country-8: #ee7fac;
   --ok-bg: #e3f4e6;
   --ok-fg: #1d6b2a;
   --warn-bg: #fdecd9;
@@ -39,6 +43,10 @@
     --country-2: #e76624;
     --country-3: #00a888;
     --country-4: #c04a9e;
+    --country-5: #d28e05;
+    --country-6: #9887ef;
+    --country-7: #0aac23;
+    --country-8: #e24d8b;
     --ok-bg: #183a1f;
     --ok-fg: #8fd89c;
     --warn-bg: #3d2a12;
@@ -406,6 +414,14 @@ table.left-2 th:nth-child(-n+3), table.left-2 td:nth-child(-n+3) { text-align: l
 .union .country-dot { margin-right: 0; }
 .union .note:empty { display: none; }
 .world-map .union-link { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 4; }
+
+.add-country { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.add-country[hidden] { display: none; }
+.add-country input[type="text"] { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; width: 100%; }
+.added-countries { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.added-countries:empty { display: none; }
+.added-countries > div { display: flex; align-items: center; }
+.added-countries button { margin-left: auto; padding: 3px 10px; }
 
 /* ---------------------------------------------------------- switching parts of the model on and off */
 
