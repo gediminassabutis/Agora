@@ -10,7 +10,7 @@
     <header class="topbar">
       <div class="brand">
         <h1>Agora</h1>
-        <p>Four countries that trade, each built from hundreds of households and firms, five competing banks, a government and a central bank. Every number below is added up from their individual decisions.</p>
+        <p><span data-system="countries">Four countries that trade, each built</span><span data-system-off="countries">One country, built</span> from hundreds of households and firms, <span data-system="banks">five competing banks</span><span data-system-off="banks">a bank</span>, a government and a central bank. Every number below is added up from their individual decisions.</p>
       </div>
       <div class="transport">
         <button id="play" class="primary">▶ Run</button>
@@ -46,27 +46,37 @@
       </div>
     </header>
 
-    <nav class="country-bar" id="country-bar" aria-label="Choose the world or one country"></nav>
+    <nav class="country-bar" id="country-bar" data-system="countries" aria-label="Choose the world or one country"></nav>
 
     <main class="layout">
       <aside class="controls">
+        <section id="systems-section">
+          <h2>What's included</h2>
+          <p class="section-help">Too much at once? Switch off the parts you aren't looking at. It works straight away; press Reset to start a run without them from the beginning.</p>
+          <div id="systems" class="systems"></div>
+          <div class="systems-all">
+            <button type="button" data-systems-all="off">Just the basics</button>
+            <button type="button" data-systems-all="on">Everything</button>
+          </div>
+        </section>
         <section id="scenario-section">
           <h2>Try a scenario</h2>
           <p class="section-help">New to economics? Pick one. We start a fresh world, play two normal years, then make the change and play three more so you can watch what happens.</p>
           <div id="scenarios" class="scenarios"></div>
+          <p id="scenarios-hidden" class="section-help" hidden></p>
         </section>
         <section id="world-trade-section" data-view="world">
           <h2>World trade</h2>
           <p class="section-help">How freely goods cross borders. Each country's own tariff is on its page.</p>
           <div id="world-trade"></div>
-          <span class="toggle"><label id="retaliation-label"><input type="checkbox" id="retaliation" checked /> Governments answer tariffs with tariffs</label></span>
+          <span class="toggle" data-system="politics"><label id="retaliation-label"><input type="checkbox" id="retaliation" checked /> Governments answer tariffs with tariffs</label></span>
         </section>
         <section id="union-section" data-view="world">
           <h2>Unions</h2>
           <p class="section-help">Join countries together. Members trade without tariffs, and can share a currency, a budget, or both. A country can be in one union at a time.</p>
           <div id="unions" class="unions"></div>
         </section>
-        <section id="politics-section" data-view="country">
+        <section id="politics-section" data-view="country" data-system="politics">
           <h2>Politics</h2>
           <p class="section-help">Who sets taxes and spending, and what voters think of it.</p>
           <label class="field" id="gov-mode-label">Who runs the government
@@ -98,7 +108,7 @@
           <p id="fiscal-locked" class="locked-note" hidden></p>
           <div id="fiscal"></div>
         </section>
-        <section id="trade-section" data-view="country">
+        <section id="trade-section" data-view="country" data-system="countries">
           <h2>Trade</h2>
           <p class="section-help">Buying from and selling to the other countries.</p>
           <div id="trade"></div>
@@ -177,7 +187,7 @@
             <div class="table-wrap"><table id="firm-table"></table></div>
           </figure>
           <figure class="card wide">
-            <figcaption><h3>Banks</h3><p>They compete for the same customers, each setting its own rates. Capital is the bank's own money, which absorbs losses on bad loans; a bank that runs out of it fails.</p></figcaption>
+            <figcaption><h3>Banks</h3><p><span data-system="banks">They compete for the same customers, each setting its own rates.</span><span data-system-off="banks">One bank serves everyone.</span> Capital is the bank's own money, which absorbs losses on bad loans; a bank that runs out of it <span data-system="banks">fails</span><span data-system-off="banks">is rescued by the government</span>.</p></figcaption>
             <div class="table-wrap"><table id="bank-table"></table></div>
           </figure>
           <figure class="card wide">
@@ -192,7 +202,7 @@
         <details class="card explainer">
           <summary><h2>How the model works</h2></summary>
           <div class="explainer-body">
-            <p>Each simulated month runs these steps in order. Nothing is solved top-down: GDP, inflation and unemployment are measured afterwards from what the agents did.</p>
+            <p>Each simulated month runs these steps in order. Nothing is solved top-down: GDP, inflation and unemployment are measured afterwards from what the agents did. This describes the model with everything under "What's included" switched on.</p>
             <ol>
               <li><b>Central bank</b> sets the policy rate with a Taylor rule: higher when inflation is above target, lower when unemployment is above its natural rate. It can't go below zero.</li>
               <li><b>Firms plan.</b> Each firm forecasts its sales from recent experience, decides how much labour it needs, adjusts its wage offer (more if it couldn't fill jobs, less if overstaffed, plus expected inflation and productivity growth) and borrows from a bank if it can't cover the wage bill.</li>
