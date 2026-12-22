@@ -1,4 +1,5 @@
 import type { Economy } from "./economy.ts";
+import type { World } from "./world.ts";
 
 /**
  * Ready-made "what if" experiments for people new to economics. Each one
@@ -137,6 +138,56 @@ export const scenarios: Scenario[] = [
       e.setGovernment("parties");
       e.politics.monthsToElection = 15;
       e.log("Scenario started: Politicians control rates. The central bank loses its independence 15 months before an election.");
+    },
+  },
+];
+
+/** Experiments that need other countries. `apply` gets the whole world; the story is told from the home country. */
+export interface WorldScenario extends Omit<Scenario, "apply"> {
+  apply(w: World): void;
+}
+
+export const worldScenarios: WorldScenario[] = [
+  {
+    id: "tradeWar",
+    title: "Trade war",
+    summary: "Your country puts a 25% tariff on imports.",
+    intro: () =>
+      "Your government puts a 25% tax on everything bought from other countries, hoping people will buy home-made goods instead. Three months later the other governments hit back.",
+    watch:
+      "Watch imports fall at first, then exports fall as the others answer with tariffs of their own. Fewer goods cross borders and shoppers pay more. Open the World tab to see who charges whom.",
+    apply(w) {
+      w.home.setPolicy({ importTariff: 0.25 });
+      w.home.log("Scenario started: Trade war. A 25% tariff on everything bought from other countries.");
+    },
+  },
+  {
+    id: "currencyUnion",
+    title: "Join a union",
+    summary: "Share free trade, a currency and a budget with two neighbours.",
+    intro: () =>
+      "Your country, Borealis and Cassara form a union. They drop tariffs between them, lock their currencies together under one central bank, and pool 2% of what they make to support members that need it.",
+    watch:
+      "Watch trade with the other members grow, while Dorvan, left outside, sells less to them. Your interest rate is now set for all three countries, so it may not suit yours. Change the union in the World view.",
+    apply(w) {
+      w.createUnion({ name: "Northern Union", members: [0, 1, 2], currency: true, budget: true });
+      w.home.log("Scenario started: Join a union. Free trade, one currency and a shared budget with Borealis and Cassara.");
+    },
+  },
+  {
+    id: "crisisAbroad",
+    title: "Crisis abroad",
+    summary: "Every other country falls into recession.",
+    intro: (k) =>
+      `Nothing changes in your country, but people in all the others lose confidence and cut their spending by ${Math.round(15 * k)}%, and their banks stop lending so freely.`,
+    watch:
+      "Watch whether your exports fall as foreign customers cut back, and how much of the slump reaches your own jobs. Open the World tab to compare the countries.",
+    apply(w) {
+      for (const { economy } of w.countries.slice(1)) {
+        economy.applyShock("confidenceCrash");
+        economy.applyShock("creditCrunch");
+      }
+      w.home.log("Scenario started: Crisis abroad. Households in every other country lose confidence.");
     },
   },
 ];

@@ -33,8 +33,20 @@ export const sliderHelp: Record<string, string> = {
     "A yearly tax on savings above three months of average pay, so only the best-off savers pay it. Most of the gap between rich and poor in this model comes from who owns the firms, so this narrows it only a little.",
   basicIncome:
     "A payment every household gets each month, in work or not, compared with an average pay packet. It gives everyone a floor and narrows the income gap, but it is expensive, and more spending also means more profit for the people who own firms.",
+  importTariff:
+    "A tax added to the price of everything bought from other countries. It pushes people towards home-made goods and brings in some tax, but shoppers pay more, and other governments may hit back with tariffs on what you sell them.",
+  openness:
+    "How keen people and firms are to buy from other countries when prices are the same. At 0 borders are closed and every country lives on its own.",
   confidence:
     "How upbeat households feel about the future. 1.00 is normal. Below 1 people worry and save more; above 1 they spend more freely.",
+};
+
+/** What each part of a union does. */
+export const unionHelp = {
+  currency:
+    "Members use one money. Trade between them gets simpler to compare, but one central bank sets one interest rate for everyone, and a member in trouble can't let its own currency weaken to sell more.",
+  budget:
+    "Every member pays in 2% of what it makes, and the money is shared out per person, with more for members with high unemployment. Richer members usually pay more than they get back.",
 };
 
 export const controlHelp: Record<string, string> = {
@@ -54,6 +66,8 @@ export const controlHelp: Record<string, string> = {
   "election-every-label": "How often voters choose the government. Shorter terms make governments more nervous about the polls.",
   "cb-independent":
     "When ticked, the central bank sets interest rates without listening to politicians, as in most rich countries today. Untick it and the governing party leans on it to keep rates low, especially before an election: a boom before the vote, higher prices after.",
+  "retaliation-label":
+    "When ticked, governments run by a party answer tariffs well above their own with matching ones after three months. Countries you run yourself never do this on their own.",
   "hold-election": "Ask voters right now instead of waiting for the next scheduled election.",
   mode: "Realistic: people and firms adjust gradually and shocks are moderate, closer to real economies. Dramatic: everything reacts fast and hard, so cause and effect are big and easy to see. Changing this starts a fresh economy.",
 };
@@ -79,6 +93,8 @@ export const kpiHelp: Record<string, string> = {
     "The interest rate set by the central bank. It feeds into every loan and savings account: higher rates cool the economy, lower rates heat it up.",
   "Debt / GDP":
     "Everything the government owes, compared with one year of the economy's output. It rises whenever the government spends more than it collects in tax.",
+  "Trade balance":
+    "What the country sells abroad minus what it buys, compared with everything it makes. Above zero is a surplus, below zero a deficit.",
   Approval:
     "The share of people who would vote for whoever governs if there were an election today. Each household judges on its own job and income, on how the country is doing, and on whether the government's ideas match its own views. Above 50% means the government would win.",
   "Wealth Gini":
@@ -95,6 +111,10 @@ export const chartHelp: Record<string, string> = {
   "Real wage": "What an average month's pay can actually buy, after accounting for prices.",
   "Government debt": "What the government owes, compared with a year's output. It grows when spending is higher than tax income.",
   Inequality: "How unevenly wealth and income are shared. Higher numbers mean a bigger gap between rich and poor.",
+  "Trade with other countries":
+    "Goods sold to other countries (exports) and bought from them (imports). They depend on prices, the exchange rate, tariffs, and how well the other countries are doing.",
+  "Exchange rate":
+    "What this country's money is worth against the others', starting at 100. Stronger makes imports cheaper but exports harder to sell. Fast-rising prices weaken it; high interest rates strengthen it.",
   "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
   "Bank lending": "What firms (blue) and households (orange) owe the banks. Borrowing lifts spending today, but has to be repaid out of tomorrow's income, so lending booms often come before a crash.",
 };

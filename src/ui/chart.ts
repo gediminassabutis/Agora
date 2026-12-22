@@ -21,6 +21,8 @@ export interface LineChartOptions {
   includeZero?: boolean;
   /** Draw the chart's legend under the title (for 2+ series). */
   legend?: HTMLElement | null;
+  /** Name each line at its right-hand end as well, so colour isn't the only clue. */
+  endLabels?: boolean;
 }
 
 function cssVar(el: Element, name: string): string {
@@ -61,16 +63,19 @@ function setupCanvas(canvas: HTMLCanvasElement): { ctx: CanvasRenderingContext2D
 }
 
 const PAD = { left: 52, right: 12, top: 10, bottom: 22 };
+const END_LABEL_WIDTH = 58;
 
 export class LineChart {
   private series: Series[] = [];
   private hoverIndex: number | null = null;
   private tooltip: HTMLDivElement;
+  private readonly right: number;
 
   constructor(
     private canvas: HTMLCanvasElement,
     private opts: LineChartOptions,
   ) {
+    this.right = opts.endLabels ? END_LABEL_WIDTH : PAD.right;
     this.tooltip = document.createElement("div");
     this.tooltip.className = "tooltip";
     canvas.parentElement!.appendChild(this.tooltip);
@@ -125,7 +130,7 @@ export class LineChart {
     const ticks = niceTicks(min, max);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
-    const plotW = w - PAD.left - PAD.right;
+    const plotW = w - PAD.left - this.right;
     const plotH = h - PAD.top - PAD.bottom;
     const x = (i: number) => PAD.left + (n <= 1 ? 0 : (i / (n - 1)) * plotW);
     const y = (v: number) => PAD.top + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
@@ -141,7 +146,7 @@ export class LineChart {
       ctx.strokeStyle = t === 0 ? text2 : grid;
       ctx.beginPath();
       ctx.moveTo(PAD.left, yy);
-      ctx.lineTo(w - PAD.right, yy);
+      ctx.lineTo(w - this.right, yy);
       ctx.stroke();
       ctx.fillStyle = text2;
       ctx.fillText(this.opts.format(t), PAD.left - 6, yy);
@@ -151,7 +156,7 @@ export class LineChart {
     ctx.textBaseline = "top";
     if (n > 1) {
       for (const i of [0, Math.floor((n - 1) / 2), n - 1]) {
-        ctx.fillText(this.opts.xLabel(i), Math.min(Math.max(x(i), PAD.left + 20), w - PAD.right - 20), h - PAD.bottom + 6);
+        ctx.fillText(this.opts.xLabel(i), Math.min(Math.max(x(i), PAD.left + 20), w - this.right - 20), h - PAD.bottom + 6);
       }
     }
 
@@ -172,6 +177,7 @@ export class LineChart {
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    if (this.opts.endLabels && n > 0) this.drawEndLabels(ctx, w - this.right + 6, y, PAD.top + plotH, text2);
 
     if (this.hoverIndex !== null && this.hoverIndex < n) {
       const i = this.hoverIndex;
@@ -197,11 +203,30 @@ export class LineChart {
     }
   }
 
+  /** Line names at the right-hand end, nudged apart where lines finish close together. */
+  private drawEndLabels(ctx: CanvasRenderingContext2D, x: number, y: (v: number) => number, bottom: number, color: string): void {
+    const gap = 13;
+    const labels = this.series
+      .map((s) => ({ text: s.label, y: y(s.values[s.values.length - 1]) }))
+      .filter((l) => Number.isFinite(l.y))
+      .sort((a, b) => a.y - b.y);
+    for (let k = 1; k < labels.length; k++) labels[k].y = Math.max(labels[k].y, labels[k - 1].y + gap);
+    let floor = bottom;
+    for (let k = labels.length - 1; k >= 0; k--) {
+      labels[k].y = Math.min(labels[k].y, floor);
+      floor = labels[k].y - gap;
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (const l of labels) ctx.fillText(l.text, x, l.y);
+  }
+
   private onMove(e: PointerEvent): void {
     const rect = this.canvas.getBoundingClientRect();
     const { n } = this.bounds();
     if (n === 0) return;
-    const plotW = rect.width - PAD.left - PAD.right;
+    const plotW = rect.width - PAD.left - this.right;
     const rel = (e.clientX - rect.left - PAD.left) / plotW;
     const i = Math.max(0, Math.min(n - 1, Math.round(rel * (n - 1))));
     this.hoverIndex = i;

@@ -1,6 +1,6 @@
 # Agora
 
-An agent-based economics simulator that goes from micro to macro. A thousand households, sixty firms, five competing banks, a government and a central bank each follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
+An agent-based economics simulator that goes from micro to macro. Four countries trade with each other, and in each one hundreds of households and firms, five competing banks, a government and a central bank follow simple, local rules. GDP, inflation, unemployment, inequality and business cycles are not programmed in: they are measured from what the agents do.
 
 Everything runs in the browser. There is no server.
 
@@ -17,6 +17,10 @@ New to economics? The dashboard is built to be picked up without any background:
 For everyone:
 
 - **Run the economy** month by month or year by year, choosing how many months pass per tick (Speed) and how often a tick happens in real time (Tick every: fast, 0.5, 1, 2 or 4 seconds). Pause any time with **Pause**, the space bar, or the Pause button in the zoom-in panel, and watch the macro dashboard: real GDP, inflation vs. the policy rate, unemployment, the spending mix (consumption, investment, government), real wages, government debt, inequality and bank lending.
+- **Several countries**: you run Arcadia. Rich Borealis, big and fast-growing Cassara, and small Dorvan (whose politicians lean on its central bank) each have their own people, firms, money and elections. Switch between them at the top of the page; every control works on whichever country is open, so you can take over any of them.
+- **World view**: compare the countries, see who sells to whom, and follow currencies and trade balances. Shocks pressed here hit every country at once. **Openness to trade** goes from closed borders to very open.
+- **Tariffs**: set a country's import tariff. Governments run by a party answer unusually high tariffs with their own (switch this off in the World view).
+- **Unions**: join two or more countries. Members trade without tariffs and buy more from each other. Optionally they share a currency (exchange rates between them are locked, and one central bank sets a single rate for all) and a budget (each pays in 2% of GDP, shared out per person, with more for high unemployment). Unions can be changed or dissolved while the world runs.
 - **Politics**: choose who runs the government.
   - **You decide** (the default): you set every lever and nobody votes. A poll still shows how many people like how things are run, and their biggest complaint.
   - **You, facing elections**: you still set the levers, but every 3, 4 or 5 years voters decide. Lose, and the opposition party takes over and runs policy itself.
@@ -49,6 +53,13 @@ One step is one month:
 
 Money only moves through a single `pay` function, so the model is stock-flow consistent: the sum of every balance stays exactly constant, and government debt is the mirror image of private savings. The test suite checks this.
 
+### Between countries
+
+- **Trade.** Private buyers split their spending between home and abroad depending on last month's prices, exchange rates and tariffs, then buy from individual foreign firms, cheapest first. Shoppers from all countries take turns, so nobody gets first pick.
+- **Money stays home.** Importers pay currency traders in their own money and exporters are paid by them in theirs (`Economy.external`), so each country's books balance on their own.
+- **Currencies** follow differences in inflation, and gradually strengthen with higher real interest rates, a trade surplus and low foreign debt.
+- With openness at 0, each country runs exactly as a single closed economy would. The tests check this.
+
 Each run starts with a five-year burn-in so you begin from a settled economy rather than from the hand-made initial conditions.
 
 ## Develop
@@ -63,8 +74,8 @@ npm run build      # static site in dist/
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `politics.ts` voters, elections and the two parties.
-- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `stats.ts` Gini and Lorenz; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `politics.ts` voters, elections and the two parties; `world.ts` the countries, trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
+- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page.
 - `tests/`: Vitest suites.
 
 ## Deploy to Azure
@@ -83,4 +94,4 @@ Until the secret exists the deploy step is skipped and CI only runs the tests an
 - Calibration is illustrative, not estimated. Expect visible business cycles, and some seeds run hotter than others.
 - A credit crunch cuts investment and household borrowing clearly, but output only a little: the central bank cuts rates quickly, and no bank failure spreads to the others because banks don't lend to each other.
 - What a household buys on credit isn't counted as wealth, so the wealth charts show savings only, before debts.
-- Natural next steps: housing and mortgages, lending between banks, multiple sectors with an input–output table, international trade and exchange rates, households with age and retirement, saved scenarios and side-by-side comparisons, and moving the simulation into a Web Worker for much larger populations.
+- Natural next steps: housing and mortgages, lending between banks, multiple sectors with an input–output table (all goods are alike today, so trade shows spillovers but not the gains from specialising), migration and investment between countries, voters who care about union membership, households with age and retirement, saved scenarios and side-by-side comparisons, and moving the simulation into a Web Worker for much larger populations.

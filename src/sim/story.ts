@@ -41,23 +41,24 @@ const change = (a: number, b: number) => (a > 0 ? b / a - 1 : 0);
 /** The first clause of an event, e.g. "Recession" or "Income tax set to 30%". */
 function shortEvent(text: string): string {
   if (text.startsWith("Election: ")) return `Election, ${text.slice(10).split(/[.,](?:\s|$)/)[0]}`;
-  const t = text.replace(/^(Scenario started|Politics): /, "");
+  const t = text.replace(/^(Scenario started|Politics|Union): /, "");
   return t.charAt(0).toUpperCase() + t.slice(1).split(/[:.,](?:\s|$)/)[0];
 }
 
-/** A governing party's routine reactions and bank failures don't reset the story's starting point; elections and your changes do. */
-const isRoutine = (text: string) => /^(Government|Bank failure): /.test(text);
+/** Routine reactions by a governing party, other countries' tariffs and bank failures don't reset the story's starting point; elections and your changes do. */
+const isRoutine = (text: string) => /^(Government|Trade|Bank failure): /.test(text);
 
 export function tellStory(e: Economy): Story {
   const h = e.history;
   const now = e.month;
   const target = e.policy.inflationTarget;
+  const shared = e.sharedRate !== null;
   const latest = [...e.events].reverse().find((ev) => !isRoutine(ev.text));
   const newest = e.events[e.events.length - 1];
 
   if (newest && newest.month === now) {
-    const text = newest.text.replace(/^(Scenario started|Politics|Government|Election|Bank failure): /, "");
-    const byYou = !/^(Government|Election|Bank failure): /.test(newest.text);
+    const text = newest.text.replace(/^(Scenario started|Politics|Union|Government|Election|Trade|Bank failure): /, "");
+    const byYou = !/^(Government|Election|Trade|Bank failure): /.test(newest.text);
     return {
       headline: "Something just changed",
       tone: "calm",
@@ -168,17 +169,23 @@ export function tellStory(e: Economy): Story {
   // Prices rising while output falls points at costs, not demand.
   const costPush = (b: Record<string, number>) =>
     change(before.productivity, b.productivity) < -0.04 || change(before.realGdp, b.realGdp) < -0.02;
+  // A new tariff lifts prices directly, whatever demand is doing.
+  const tariffRate = (v: Record<string, number>) => (v.imports > 0 ? v.tariffs / v.imports : 0);
+  const newTariff = tariffRate(after) > tariffRate(before) + 0.05;
   if (peakI.v.inflation > Math.max(target + 0.02, infl + 0.02, before.inflation + 0.02)) {
     sentences.push(
       `Prices jumped: inflation hit ${pct(peakI.v.inflation)} ${when(peakI.month, from)}` +
-        (costPush(peakI.v)
+        (newTariff
+          ? ", as the new tariff made foreign goods dearer."
+          : costPush(peakI.v)
           ? ", because making goods got more expensive and firms passed the extra cost on to customers."
           : ", because spending ran ahead of what firms could make.") +
         ` It has since eased to ${pct(infl)}.`,
     );
   } else if (infl > target + 0.015) {
     let why = "";
-    if (costPush(after)) why = " Making goods got more expensive, and firms passed the extra cost on to customers.";
+    if (newTariff) why = " The new tariff makes foreign goods dearer.";
+    else if (costPush(after)) why = " Making goods got more expensive, and firms passed the extra cost on to customers.";
     else if (after.unemployment < e.policy.naturalUnemployment)
       why = " Demand is strong: goods sell out, so firms raise prices, and they compete for scarce workers by offering higher pay.";
     sentences.push(`Prices are rising ${pct(infl)} a year, above the ${pct(target)} target.${why}`);
@@ -195,19 +202,28 @@ export function tellStory(e: Economy): Story {
   // ---- the central bank
   const rateNow = h[h.length - 1].policyRate;
   const dr = after.policyRate - before.policyRate;
-  if (!e.policy.taylorRule) {
+  if (!e.policy.taylorRule && !shared) {
     sentences.push(
       `The interest rate is fixed at ${pct(rateNow, 2)} by hand, so the central bank isn't reacting to what happens.` +
         (rateNow > before.policyRate + 0.01 ? " Higher rates make borrowing costly and saving attractive, which slows spending." : ""),
     );
   } else if (dr > 0.005) {
     sentences.push(
-      `The central bank raised interest rates from ${pct(before.policyRate)} to ${pct(after.policyRate)} to cool inflation by making borrowing more expensive.`,
+      `The ${shared ? "union's " : ""}central bank raised interest rates from ${pct(before.policyRate)} to ${pct(after.policyRate)} to cool inflation by making borrowing more expensive.`,
     );
   } else if (dr < -0.005) {
     sentences.push(
-      `The central bank cut interest rates from ${pct(before.policyRate)} to ${pct(after.policyRate)} to make borrowing cheaper and support jobs.`,
+      `The ${shared ? "union's " : ""}central bank cut interest rates from ${pct(before.policyRate)} to ${pct(after.policyRate)} to make borrowing cheaper and support jobs.`,
     );
+  }
+  if (shared) {
+    const own = e.preferredRate();
+    // The bank moves in small steps, so compare where each is heading, not just this month's step.
+    if (Math.abs(own - rateNow) > 0.003) {
+      sentences.push(
+        `This country shares its central bank. On its own it would want ${own > rateNow ? "higher" : "lower"} interest rates, but one rate has to suit every member.`,
+      );
+    }
   }
   if (e.policy.taylorRule && rateNow < 0.001 && after.unemployment > e.policy.naturalUnemployment + 0.02) {
     sentences.push("Rates are already at zero and can't go lower, so the central bank has run out of room to help.");
@@ -240,6 +256,9 @@ export function tellStory(e: Economy): Story {
   } else if (dd < -0.03) {
     sentences.push(`Government debt fell by ${pts(dd)} to ${pct(after.debtToGdp, 0)} of GDP, as taxes now cover more than spending.`);
   }
+
+  // ---- trade and the currency
+  sentences.push(...tradeSentences(before, after, e));
 
   // ---- firms and banks
   const bust = h.filter((s) => s.month > from && s.month < now).reduce((a, s) => a + s.bankruptcies, 0);
@@ -308,6 +327,9 @@ function reasons(a: Record<string, number>, b: Record<string, number>, dir: 1 | 
   if (cons > 0.02) out.push(`households bought ${pct(cons, 0)} ${word}`);
   if (inv > 0.05) out.push(dir > 0 ? `firms invested ${pct(inv, 0)} more` : `firms cut investment by ${pct(inv, 0)}`);
   if (gov > 0.05) out.push(`the government bought ${pct(gov, 0)} ${word}`);
+  // Foreign sales count by how much they move total output, since they start from a smaller base.
+  if (((b.exportUnits - a.exportUnits) / Math.max(1, a.realGdp)) * dir > 0.01)
+    out.push(`other countries bought ${pct(Math.abs(change(a.exportUnits, b.exportUnits)), 0)} ${word}`);
   if (prod > 0.05) out.push(`each worker produced ${word}`);
   return out;
 }
@@ -330,6 +352,46 @@ function inMonths(m: number): string {
   const y = Math.floor(m / 12);
   const r = m % 12;
   return `${y} year${y === 1 ? "" : "s"}${r ? ` and ${r} month${r === 1 ? "" : "s"}` : ""}`;
+}
+
+/** Exports, imports and the exchange rate, for countries that trade. */
+function tradeSentences(a: Record<string, number>, b: Record<string, number>, e: Economy): string[] {
+  const out: string[] = [];
+  if (!(a.exportUnits > 0) && !(b.exportUnits > 0)) return out;
+  const ex = change(a.exportUnits, b.exportUnits);
+  const im = change(a.importUnits, b.importUnits);
+  const parts: string[] = [];
+  if (Math.abs(ex) > 0.08) parts.push(`sales to other countries ${ex > 0 ? "rose" : "fell"} by ${pct(Math.abs(ex), 0)}`);
+  if (Math.abs(im) > 0.08) parts.push(`purchases from them ${im > 0 ? "rose" : "fell"} by ${pct(Math.abs(im), 0)}`);
+  if (parts.length > 0) {
+    const text = parts.join(" and ");
+    out.push(
+      `${text.charAt(0).toUpperCase()}${text.slice(1)}.` +
+        (im < -0.08 && b.tariffs / Math.max(1, b.imports) > 0.08
+          ? " The tariff makes foreign goods dearer, so people buy fewer of them and pay more for the rest."
+          : ""),
+    );
+  }
+  const net = b.unionTransfers;
+  if (Math.abs(net) > 0.002) {
+    out.push(
+      net > 0
+        ? `The union's shared budget brings in money worth ${pct(net)} of GDP, paid out to households here.`
+        : `The government pays ${pct(-net)} of GDP into the union's shared budget to support other members.`,
+    );
+  }
+  const fx = change(a.currency, b.currency);
+  if (Math.abs(fx) > 0.05) {
+    out.push(
+      `The currency is ${pct(Math.abs(fx), 0)} ${fx > 0 ? "stronger" : "weaker"} against other countries' money` +
+        (fx > 0 && b.policyRate > a.policyRate + 0.01
+          ? ", helped by higher interest rates, which attract savers from abroad."
+          : fx < 0 && b.inflation > e.policy.inflationTarget + 0.02
+            ? ", because prices here are rising fast."
+            : "."),
+    );
+  }
+  return out;
 }
 
 /** Who governs, what voters think and what the government is up to. */
@@ -359,7 +421,7 @@ function politicsSentences(e: Economy): string[] {
     };
     if (doing[pol.stance]) out.push(doing[pol.stance]);
   }
-  if (pol.ratePressure(e) > 0 && e.policy.taylorRule) {
+  if (pol.ratePressure(e) > 0 && e.policy.taylorRule && e.sharedRate === null) {
     out.push(
       "The central bank isn't independent, so the government is pushing it to keep interest rates low" +
         (pol.monthsToElection <= 18 ? " ahead of the vote" : "") +
