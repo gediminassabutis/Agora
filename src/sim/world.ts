@@ -3,6 +3,7 @@ import { defaultConfig, type PolicyConfig, type StructuralConfig } from "./confi
 import { Economy, type ShockKind } from "./economy.ts";
 import { parties, type PartyId } from "./politics.ts";
 import { Rng } from "./rng.ts";
+import type { Systems } from "./systems.ts";
 
 /**
  * Several countries, each a complete `Economy` with its own people, firms,
@@ -126,6 +127,8 @@ export interface WorldConfig {
   minimumWagePcts?: number[];
   /** Unions in place from the start. */
   unions?: Array<Omit<Union, "id">>;
+  /** Parts of the model to switch off, in every country. */
+  systems?: Partial<Systems>;
 }
 
 export const DEFAULT_OPENNESS = 0.35;
@@ -193,6 +196,7 @@ export class World {
             productivityGrowth: base.productivityGrowth * def.progress,
           },
           policy,
+          systems: config.systems,
         }),
       );
       return { def, economy };
@@ -233,6 +237,17 @@ export class World {
     return this.home.month;
   }
 
+  /** Which parts of the model are switched on: the same in every country. */
+  get systems(): Readonly<Systems> {
+    return this.home.systems;
+  }
+
+  setSystems(update: Partial<Systems>): void {
+    for (const { economy } of this.countries) economy.setSystems(update);
+    // Paused unions have no say over interest rates.
+    if (!this.systems.countries) this.ownRates(this.countries.map((_, i) => i));
+  }
+
   /** What one unit of country j's money costs in country i's money. */
   rate(i: number, j: number): number {
     return Math.exp(this.lnValue[j] - this.lnValue[i]);
@@ -256,9 +271,9 @@ export class World {
     if (this.flows.length > 12) this.flows.shift();
 
     const month = this.month + 1;
-    this.setSharedRates();
+    if (this.systems.countries) this.setSharedRates();
     for (const { economy } of this.countries) economy.beginMonth();
-    this.shareBudgets();
+    if (this.systems.countries) this.shareBudgets();
     // Countries shop in turns, a few households at a time, so none gets the pick of scarce goods.
     const turn = this.countries.map((_, k) => this.countries[(k + month) % n].economy);
     for (let k = 0; k < SHOPPING_ROUNDS; k++) for (const e of turn) e.shopping(k, SHOPPING_ROUNDS);
@@ -267,7 +282,7 @@ export class World {
     for (const { economy } of this.countries) economy.closeMonth();
 
     this.updateCurrencies();
-    this.updateRetaliation();
+    if (this.systems.countries) this.updateRetaliation();
   }
 
   /** The same shock in every country at once. */
@@ -432,7 +447,7 @@ export class World {
       }
       for (let j = 0; j < n; j++) {
         const target = pull[j] / (Math.max(0.05, home) + sum);
-        this.shares[i][j] = this.openness === 0 ? 0 : this.shares[i][j] + HABIT * (target - this.shares[i][j]);
+        this.shares[i][j] = this.openness === 0 || !this.systems.countries ? 0 : this.shares[i][j] + HABIT * (target - this.shares[i][j]);
       }
     }
   }
@@ -546,7 +561,7 @@ export class World {
           this.retaliation &&
           this.openness > 0 &&
           !this.inSameUnion(i, j) &&
-          me.economy.policy.government === "parties" && gap >= PROVOCATION;
+          me.economy.partyGoverns && gap >= PROVOCATION;
         const was = this.extraTariff[i][j];
         if (!provoked) {
           this.grievanceMonths[i][j] = 0;

@@ -3,6 +3,7 @@ import type { Bank, Borrower, Firm, Government, Household } from "./agents.ts";
 import { bankEquity } from "./agents.ts";
 import type { PolicyConfig, StructuralConfig } from "./config.ts";
 import { Rng } from "./rng.ts";
+import type { Systems } from "./systems.ts";
 
 type Account = { cash: number };
 type Pay = (from: Account, to: Account, amount: number, allowOverdraft?: boolean) => number;
@@ -11,6 +12,7 @@ type Pay = (from: Account, to: Account, amount: number, allowOverdraft?: boolean
 export interface BankingHost {
   readonly structural: StructuralConfig;
   readonly policy: PolicyConfig;
+  readonly systems: Systems;
   readonly households: Household[];
   readonly firms: Firm[];
   readonly government: Government;
@@ -53,8 +55,12 @@ export class Banking {
     this.host = host;
     // Own random stream, so banking decisions don't disturb the rest of the model's luck.
     this.rng = new Rng((host.structural.seed ^ 0x5bd1e995) >>> 0);
-    const n = Math.max(1, Math.floor(host.structural.banks));
+    const n = this.count(host.systems.banks);
     for (let i = 0; i < n; i++) this.banks.push(this.newBank(i, startingCapital / n));
+  }
+
+  private count(competing: boolean): number {
+    return competing ? Math.max(1, Math.floor(this.host.structural.banks)) : 1;
   }
 
   private newBank(id: number, cash: number): Bank {
@@ -136,6 +142,42 @@ export class Banking {
     return this.rng.int(this.banks.length);
   }
 
+  // ---------------------------------------------------------------- one bank or several
+
+  /** Merge every bank into one, or break the one bank up into rivals. Customers keep their savings and loans. */
+  setCompeting(on: boolean): void {
+    const n = this.count(on);
+    if (n < this.banks.length) this.merge();
+    else if (n > this.banks.length) this.breakUp(n);
+  }
+
+  private merge(): void {
+    const { households, firms, pay } = this.host;
+    const [keep, ...others] = this.banks;
+    const average = (key: "spread" | "depositMargin" | "lossRate") => this.banks.reduce((a, b) => a + b[key], 0) / this.banks.length;
+    const [spread, depositMargin, lossRate] = [average("spread"), average("depositMargin"), average("lossRate")];
+    for (const h of households) this.transferLoan(h, "householdLoans", keep);
+    for (const f of firms) this.transferLoan(f, "firmLoans", keep);
+    for (const b of others) {
+      if (b.cash >= 0) pay(b, keep, b.cash, true);
+      else pay(keep, b, -b.cash, true);
+    }
+    Object.assign(keep, { spread, depositMargin, lossRate });
+    this.banks = [keep];
+  }
+
+  /** Each new bank gets an equal share of the customers and of the old bank's capital, and starts from its rates. */
+  private breakUp(n: number): void {
+    const { households, firms, pay } = this.host;
+    const [old] = this.banks;
+    const share = bankEquity(old) / n;
+    const { spread, depositMargin, lossRate } = old;
+    while (this.banks.length < n) this.banks.push({ ...this.newBank(this.banks.length, 0), spread, depositMargin, lossRate });
+    households.forEach((h, i) => this.transferLoan(h, "householdLoans", this.banks[i % n]));
+    firms.forEach((f, i) => this.transferLoan(f, "firmLoans", this.banks[i % n]));
+    for (const b of this.banks.slice(1)) pay(old, b, share, true);
+  }
+
   // ---------------------------------------------------------------- lending
 
   beginMonth(): void {
@@ -159,7 +201,7 @@ export class Banking {
 
   /** The most this household could still borrow under the lending limit. */
   householdRoom(h: Household): number {
-    if (h.creditBan > 0) return 0;
+    if (h.creditBan > 0 || !this.host.systems.householdLoans) return 0;
     return Math.max(0, this.host.policy.householdLoanLimit * 12 * h.expectedIncome - h.loan);
   }
 

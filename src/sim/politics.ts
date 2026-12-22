@@ -213,7 +213,7 @@ export class Politics {
   /** How far the government is pushing the central bank to hold rates down (annual, 0 = none). */
   ratePressure(e: Economy): number {
     const p = e.policy;
-    if (p.independentCentralBank || this.mode !== "parties") return 0;
+    if (!e.systems.politics || p.independentCentralBank || this.mode !== "parties") return 0;
     return this.monthsToElection <= 18 ? 0.03 : 0.01;
   }
 
@@ -259,6 +259,9 @@ export class Politics {
 
   /** Monthly update, after the month's numbers are in. */
   update(e: Economy, snap: MacroSnapshot): void {
+    this.trackIncomes(e, snap);
+    // Switched off: nobody is asked, nobody campaigns, and the election clock stands still.
+    if (!e.systems.politics) return;
     if (!this.started) {
       this.started = true;
       if (this.mode !== "you") {
@@ -268,7 +271,6 @@ export class Politics {
       }
     }
     this.monthsInOffice++;
-    this.trackIncomes(e, snap);
     const poll = this.poll(e, snap, 0);
     this.approval = poll.incumbentShare;
     this.fairnessShare = poll.fairnessShare;
@@ -282,7 +284,7 @@ export class Politics {
 
   /** Hold an election now. Returns the result, or null if nobody stands for election. */
   holdElection(e: Economy, snap?: MacroSnapshot): ElectionResult | null {
-    if (this.mode === "you") return null;
+    if (this.mode === "you" || !e.systems.politics) return null;
     const s = snap ?? e.history[e.history.length - 1];
     const before = this.incumbent;
     const challenger = this.challenger(e);

@@ -13,6 +13,7 @@ import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
 import { ShadowEconomy } from "./shadow.ts";
 import { gini, mean, median, topShare } from "./stats.ts";
+import { systemDefs, type Systems } from "./systems.ts";
 
 /** One month of aggregate (macro) indicators, all derived from agent states. */
 export interface MacroSnapshot {
@@ -159,6 +160,8 @@ const NOTHING_BOUGHT = { units: 0, spent: 0 };
 export class Economy {
   readonly structural: StructuralConfig;
   policy: PolicyConfig;
+  /** Which parts of the model are switched on. Change them with `setSystems`. */
+  readonly systems: Systems;
   readonly rng: Rng;
 
   month = 0;
@@ -209,6 +212,7 @@ export class Economy {
   constructor(config: SimConfig) {
     this.structural = { ...config.structural };
     this.policy = { ...config.policy };
+    this.systems = { ...config.systems };
     this.rng = new Rng(this.structural.seed);
     this.bigPurchaseRng = new Rng((this.structural.seed ^ 0x2f0b4c47) >>> 0);
     this.lifeRng = new Rng((this.structural.seed ^ 0x11fe_c1c1) >>> 0);
@@ -1206,6 +1210,23 @@ export class Economy {
         (this.policy as unknown as Record<string, unknown>)[key] = value;
       }
     }
+  }
+
+  /** Switch whole parts of the model on or off, from this month on. */
+  setSystems(update: Partial<Systems>): void {
+    for (const { id, name, off } of systemDefs) {
+      const on = update[id];
+      if (on === undefined || on === this.systems[id]) continue;
+      this.systems[id] = on;
+      if (id === "banks") this.banking.setCompeting(on);
+      if (id === "shadow" && !on) this.shadow.stop();
+      this.log(on ? `${name} switched on.` : `${name} switched off. ${off}`);
+    }
+  }
+
+  /** Whether a party, rather than the dashboard user, sets policy right now. */
+  get partyGoverns(): boolean {
+    return this.systems.politics && this.policy.government === "parties";
   }
 
   /** Change who runs the government (the dashboard's Politics switch). `party` forces which party takes office. */

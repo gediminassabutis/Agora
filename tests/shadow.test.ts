@@ -130,11 +130,11 @@ describe("the shadow economy as a whole", () => {
 
   it("can be switched off and on again mid-run", () => {
     const e = run(make(6), 12);
-    e.shadow.enabled = false;
+    e.setSystems({ shadow: false });
     run(e, 12);
     const s = e.history[e.history.length - 1];
     expect([s.undeclaredShare, s.shadowShare, s.taxGap, s.fines]).toEqual([0, 0, 0, 0]);
-    e.shadow.enabled = true;
+    e.setSystems({ shadow: true });
     run(e, 24);
     expect(avg(e, "undeclaredShare", 1)).toBeGreaterThan(0);
     expectBalanced(e);

@@ -331,7 +331,7 @@ export class Inspector {
     const rows: Array<[string, string]> = [
       ["Age", `${Math.floor(f.age / 12)}y ${f.age % 12}m`],
       ["Workers", String(f.workers.length)],
-      ["Off the books", `${f.workers.filter((id) => e.households[id].undeclared).length} of ${f.workers.length}${e.shadow.monthsCareful(f) > 0 ? " (caught recently)" : ""}`],
+      ...(e.systems.shadow ? [["Off the books", `${f.workers.filter((id) => e.households[id].undeclared).length} of ${f.workers.length}${e.shadow.monthsCareful(f) > 0 ? " (caught recently)" : ""}`] as [string, string]] : []),
       ["Price", f.price.toFixed(2)],
       ["Markup", pct(f.markup, 0)],
       ["Wage offer", num(f.wageOffer)],
@@ -492,7 +492,7 @@ export class Inspector {
       ["Savings", num(h.cash)],
       ["Bank", bank.name],
       ["Bank debt", num(h.loan)],
-      ["Can still borrow", num(e.banking.householdRoom(h))],
+      ...(e.systems.householdLoans ? [["Can still borrow", num(e.banking.householdRoom(h))] as [string, string]] : []),
       ["Savings in goods", `${num(h.cash / price)} units`],
       ["Owns", `${pct(h.ownership, 2)} of firms`],
       ["Spends", `${pct(h.spendingFactor, 0)} of normal`],

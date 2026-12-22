@@ -1,4 +1,5 @@
 import type { Economy } from "./economy.ts";
+import type { SystemId } from "./systems.ts";
 import type { World } from "./world.ts";
 
 /**
@@ -14,6 +15,8 @@ export interface Scenario {
   intro(shockScale: number): string;
   /** What to look for on the charts. */
   watch: string;
+  /** Parts of the model it can't do without. Not offered while one of them is switched off. */
+  needs?: SystemId[];
   apply(e: Economy): void;
 }
 
@@ -105,6 +108,7 @@ export const scenarios: Scenario[] = [
       "To save money, the government all but stops checking who pays tax: enforcement drops from 50% to 5%. Tax rates stay exactly the same.",
     watch:
       "Watch the Shadow economy chart: over the next couple of years more and more work is paid off the books, so less tax comes in. People have more to spend, but the government has to borrow to fill the gap, and prices and interest rates climb.",
+    needs: ["shadow"],
     apply(e) {
       e.setPolicy({ enforcement: 0.05 });
       e.log("Scenario started: Nobody checks. Tax and customs enforcement cut to 5%.");
@@ -113,6 +117,7 @@ export const scenarios: Scenario[] = [
   {
     id: "fairnessWins",
     title: "Left-leaning government",
+    needs: ["politics"],
     summary: "The Fairness Party wins power.",
     intro: () =>
       "The Fairness Party wins an election and takes over. Over the next year it raises taxes on pay and profits, spends more, raises benefits, brings in a minimum wage and a tax-free allowance, and taxes the biggest savers. Voters get their say at an election two and a half years from now.",
@@ -127,6 +132,7 @@ export const scenarios: Scenario[] = [
   {
     id: "enterpriseWins",
     title: "Right-leaning government",
+    needs: ["politics"],
     summary: "The Enterprise Party wins power.",
     intro: () =>
       "The Enterprise Party wins an election and takes over. Over the next year it cuts taxes on pay and profits, shrinks public spending and benefits, and scraps any minimum wage. Voters get their say at an election two and a half years from now.",
@@ -141,6 +147,7 @@ export const scenarios: Scenario[] = [
   {
     id: "electionCycle",
     title: "Politicians control rates",
+    needs: ["politics"],
     summary: "The government leans on the central bank before an election.",
     intro: () =>
       "The central bank loses its independence and an election is 15 months away. The government pushes for cheap borrowing to make voters feel good before the vote.",
@@ -164,6 +171,8 @@ export const worldScenarios: WorldScenario[] = [
   {
     id: "tradeWar",
     title: "Trade war",
+    // The other governments only hit back when parties run them.
+    needs: ["countries", "politics"],
     summary: "Your country puts a 25% tariff on imports.",
     intro: () =>
       "Your government puts a 25% tax on everything bought from other countries, hoping people will buy home-made goods instead. Three months later the other governments hit back.",
@@ -177,6 +186,7 @@ export const worldScenarios: WorldScenario[] = [
   {
     id: "currencyUnion",
     title: "Join a union",
+    needs: ["countries"],
     summary: "Share free trade, a currency and a budget with two neighbours.",
     intro: () =>
       "Your country, Borealis and Cassara form a union. They drop tariffs between them, lock their currencies together under one central bank, and pool 2% of what they make to support members that need it.",
@@ -190,6 +200,7 @@ export const worldScenarios: WorldScenario[] = [
   {
     id: "crisisAbroad",
     title: "Crisis abroad",
+    needs: ["countries"],
     summary: "Every other country falls into recession.",
     intro: (k) =>
       `Nothing changes in your country, but people in all the others lose confidence and cut their spending by ${Math.round(15 * k)}%, and their banks stop lending so freely.`,

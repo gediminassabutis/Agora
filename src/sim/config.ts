@@ -1,3 +1,5 @@
+import { allSystems, type Systems } from "./systems.ts";
+
 /**
  * Every tunable number in the model. Structural parameters are fixed for a
  * run; policy parameters can be changed live from the dashboard.
@@ -182,6 +184,8 @@ export type GovernmentMode = "you" | "youElected" | "parties";
 export interface SimConfig {
   structural: StructuralConfig;
   policy: PolicyConfig;
+  /** Which parts of the model are switched on. */
+  systems: Systems;
 }
 
 export const defaultStructural: StructuralConfig = {
@@ -278,10 +282,12 @@ export const defaultPolicy: PolicyConfig = {
 export function defaultConfig(overrides?: {
   structural?: Partial<StructuralConfig>;
   policy?: Partial<PolicyConfig>;
+  systems?: Partial<Systems>;
 }): SimConfig {
   return {
     structural: { ...defaultStructural, ...overrides?.structural },
     policy: { ...defaultPolicy, ...overrides?.policy },
+    systems: { ...allSystems(true), ...overrides?.systems },
   };
 }
 
