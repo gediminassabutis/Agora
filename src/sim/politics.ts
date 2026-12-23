@@ -212,20 +212,24 @@ export class Politics {
   private mode: GovernmentMode;
   private readonly rng: Rng;
   /** Each household's own left (−) / right (+) leaning before wealth and job status. */
-  private readonly baseIdeology: Float64Array;
+  private readonly baseIdeology: number[] = [];
   /** Fast and slow averages of each household's real income, to judge "am I better off?". */
-  private readonly fastIncome: Float64Array;
-  private readonly slowIncome: Float64Array;
+  private readonly fastIncome: number[] = [];
+  private readonly slowIncome: number[] = [];
   private started = false;
 
   constructor(seed: number, households: number, mode: GovernmentMode, electionEvery: number) {
     this.rng = new Rng((seed ^ 0x5eed_b0a7) >>> 0);
-    this.baseIdeology = new Float64Array(households);
-    for (let i = 0; i < households; i++) this.baseIdeology[i] = this.rng.normal(0, 0.6);
-    this.fastIncome = new Float64Array(households);
-    this.slowIncome = new Float64Array(households);
+    for (let i = 0; i < households; i++) this.addVoter(i);
     this.mode = mode;
     this.monthsToElection = electionEvery;
+  }
+
+  /** Someone reaches voting age, with views of their own. */
+  addVoter(id: number): void {
+    this.baseIdeology[id] = this.rng.normal(0, 0.6);
+    this.fastIncome[id] = 0;
+    this.slowIncome[id] = 0;
   }
 
   get governmentMode(): GovernmentMode {
@@ -390,9 +394,9 @@ export class Politics {
     const hh = e.households;
     const n = hh.length;
     // Wealth rank: the better off lean towards lower taxes.
-    const order = hh.map((h) => h.id).sort((a, b) => hh[a].cash - hh[b].cash);
+    const order = hh.map((_, k) => k).sort((a, b) => hh[a].cash - hh[b].cash);
     const rank = new Float64Array(n);
-    order.forEach((id, k) => (rank[id] = n > 1 ? k / (n - 1) : 0.5));
+    order.forEach((who, k) => (rank[who] = n > 1 ? k / (n - 1) : 0.5));
 
     const challenger = this.challenger(e);
     // You are judged on the policies you have set; a party on what it stands for.
@@ -410,10 +414,10 @@ export class Politics {
 
     let backGov = 0;
     let backFair = 0;
-    for (const h of hh) {
+    for (const [k, h] of hh.entries()) {
       const i = h.id;
       const unemployed = h.employer === null && inWorkforce(h, e.structural);
-      const ideology = this.baseIdeology[i] + 0.6 * (rank[i] - 0.5) - (unemployed ? 0.15 : 0);
+      const ideology = this.baseIdeology[i] + 0.6 * (rank[k] - 0.5) - (unemployed ? 0.15 : 0);
       const better = this.slowIncome[i] > 0 ? this.fastIncome[i] / this.slowIncome[i] - 1 : 0;
       const personal = (unemployed ? -0.4 : 0) + 1.5 * clamp(better, -0.3, 0.3);
       // Capped: even in a deep slump, people with strong views mostly stick with their side.

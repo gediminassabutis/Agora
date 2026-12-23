@@ -11,10 +11,11 @@
  *    handle that in `Economy.setSystems`. Money still only moves through `pay`.
  * 4. If the default income tax pays for it, say how much with `incomeTax`, so
  *    the economy stays in balance without it.
- * 5. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
+ * 5. If it only makes sense together with another system, name that in `requires`.
+ * 6. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
  *    HTML, or `system: "<id>"` on a slider, chart, tile or scenario.
  */
-export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "services" | "shadow";
+export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "population" | "services" | "shadow";
 
 export type Systems = Record<SystemId, boolean>;
 
@@ -25,6 +26,8 @@ export interface SystemDef {
   summary: string;
   /** What happens without it, in one or two plain sentences. */
   off: string;
+  /** Another system it can't run without. */
+  requires?: SystemId;
   /** Part of the default income tax that is only there because of this system. Comes off when it is switched off. */
   incomeTax?: number;
 }
@@ -62,6 +65,13 @@ export const systemDefs: SystemDef[] = [
     incomeTax: 0.14,
   },
   {
+    id: "population",
+    name: "Births and deaths",
+    summary: "The population grows or shrinks",
+    off: "The number of households never changes: when someone dies, a 20-year-old heir takes their place, and children who grow up aren't counted.",
+    requires: "lifeStages",
+  },
+  {
     id: "services",
     name: "Public services",
     summary: "Six services with their own budgets and effects",
@@ -79,6 +89,12 @@ export const systemDefs: SystemDef[] = [
 /** Everything on, or everything off (the simplest economy the model can run). */
 export function allSystems(on: boolean): Systems {
   return Object.fromEntries(systemDefs.map((d) => [d.id, on])) as Systems;
+}
+
+/** Whether a system is really running: switched on, and so is what it can't run without. */
+export function isRunning(systems: Systems, id: SystemId): boolean {
+  const { requires } = systemDefs.find((d) => d.id === id)!;
+  return systems[id] && (requires === undefined || systems[requires]);
 }
 
 /** How much lower income tax is than with everything on, because some systems it pays for are off. */
