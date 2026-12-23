@@ -449,6 +449,9 @@ table.left-2 th:nth-child(-n+3), table.left-2 td:nth-child(-n+3) { text-align: l
 .fin-charts figure { margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; height: 100%; }
 .finances th:nth-child(3), .finances td:nth-child(3) { text-align: right; }
 .finances tfoot td { font-weight: 600; border-bottom: none; }
+.fin-services { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fin-services h3 { margin: 0; }
+.fin-services th:last-child, .fin-services td.fin-effect { text-align: left; }
 .finances .fin-bar { width: 32%; min-width: 70px; }
-@media (max-width: 480px) { .finances th { white-space: normal; } .finances th:nth-child(4), .finances .fin-bar { display: none; } }
+@media (max-width: 480px) { .finances th { white-space: normal; } .fin-tables th:nth-child(4), .finances .fin-bar { display: none; } }
 .fin-bar span { display: block; height: 8px; min-width: 1px; border-radius: 0 4px 4px 0; background: var(--c); }

@@ -123,7 +123,7 @@ export class ShadowEconomy {
     if (this.caught.has(f.generation)) h.undeclared = false;
     else if (rethink) {
       const saving = (gross > 0 ? tax / gross : 0) + PROFIT_TAX_WEIGHT * this.economy.policy.corporateTax;
-      const e = this.economy.policy.enforcement;
+      const e = this.economy.enforcement;
       const visibility = Math.pow(Math.max(1, f.workers.length) / 15, 0.25);
       const needed = this.economy.structural.evasionThreshold * this.caution[h.id] * visibility * (0.6 + 0.8 * e);
       h.undeclared = saving > needed;
@@ -165,7 +165,7 @@ export class ShadowEconomy {
   inspect(): void {
     if (!this.on) return;
     const e = this.economy;
-    const chance = INSPECTION_RATE * e.policy.enforcement;
+    const chance = INSPECTION_RATE * e.enforcement;
     for (const f of e.firms) {
       if (!this.rng.chance(chance) || f.taxDodged <= 0) continue;
       this.fine(f, Math.min(FINE_MONTHS * f.taxDodged, FINE_CASH_LIMIT * Math.max(0, f.cash)));
@@ -184,7 +184,7 @@ export class ShadowEconomy {
   /** How one foreign delivery comes in: through customs, past it, or caught on the way. */
   route(tariff: number): "declared" | "smuggled" | "seized" {
     if (tariff <= 0 || !this.on) return "declared";
-    const e = this.economy.policy.enforcement;
+    const e = this.economy.enforcement;
     if (!this.rng.chance(smugglingAttempts(tariff, e))) return "declared";
     return this.rng.chance(seized(e)) ? "seized" : "smuggled";
   }
@@ -192,7 +192,7 @@ export class ShadowEconomy {
   /** What buyers pay on top of the price on average, once smuggling is allowed for. */
   averageSurcharge(tariff: number): number {
     if (!this.on) return tariff;
-    const e = this.economy.policy.enforcement;
+    const e = this.economy.enforcement;
     const through = smugglingAttempts(tariff, e) * (1 - seized(e));
     return tariff * (1 - through * (1 - SMUGGLER_FEE));
   }

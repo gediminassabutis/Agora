@@ -489,6 +489,9 @@ export class Inspector {
       ["Monthly wage", employer && !h.sick ? num(h.wage) : "–"],
       ["Benefits", num(h.benefits)],
       ...(life ? ([["Rent", h.renter ? num(h.rent) : "owns home"]] as Array<[string, string]>) : []),
+      ...(life && e.systems.services && (retired || h.children.length > 0)
+        ? ([e.careCost(h) < 0 ? ["Saved on care", num(-e.careCost(h))] : ["Pays for care", num(e.careCost(h))]] as Array<[string, string]>)
+        : []),
       [life ? "Income after rent" : "Take-home income", num(h.income)],
       ["Spending", num(h.consumption)],
       ["Savings", num(h.cash)],

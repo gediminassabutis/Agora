@@ -14,7 +14,7 @@
  * 5. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
  *    HTML, or `system: "<id>"` on a slider, chart, tile or scenario.
  */
-export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "shadow";
+export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "services" | "shadow";
 
 export type Systems = Record<SystemId, boolean>;
 
@@ -60,6 +60,12 @@ export const systemDefs: SystemDef[] = [
     summary: "Age, children, rent and illness, and the benefits for them",
     off: "Nobody ages, raises children, rents or falls ill, and everyone can work. Without pensions and family benefits to pay for, income tax is 14 points lower.",
     incomeTax: 0.14,
+  },
+  {
+    id: "services",
+    name: "Public services",
+    summary: "Six services with their own budgets and effects",
+    off: "The government spends one lump sum. It still buys from firms and supports jobs, but what the money goes on makes no difference.",
   },
   {
     id: "shadow",

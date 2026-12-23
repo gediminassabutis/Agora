@@ -2,7 +2,7 @@ import type { Firm } from "./agents.ts";
 import { defaultConfig, type PolicyConfig, type StructuralConfig } from "./config.ts";
 import { type CountryDef, countryDefs, type CountrySpec, makeCountry, MAX_COUNTRIES } from "./countries.ts";
 import { Economy, type ShockKind } from "./economy.ts";
-import { platformWith } from "./politics.ts";
+import { parties, platformWith } from "./politics.ts";
 import { Rng } from "./rng.ts";
 import { allSystems, type Systems } from "./systems.ts";
 
@@ -157,7 +157,7 @@ export class World {
     const { minimumWagePct: _, ...levers } = platform ?? { minimumWagePct: 0 };
     const start: Partial<PolicyConfig> = policy
       ? { ...policy, minimumWage: 0 }
-      : { ...levers, ...(def.party ? { government: "parties" as const } : {}), ...def.policy };
+      : { ...levers, ...(def.party ? parties[def.party].priorities : {}), ...(def.party ? { government: "parties" as const } : {}), ...def.policy };
     const economy = new Economy(
       defaultConfig({
         structural: {

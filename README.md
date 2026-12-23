@@ -12,7 +12,7 @@ New to economics? The dashboard is built to be picked up without any background:
 - **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom, Austerity, tax inspectors sent home, a left-leaning or right-leaning government taking power, and politicians taking control of interest rates before an election. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
-- **Switch whole systems on or off**: under "What's included", turn off other countries, politics, competing banks, household loans, life stages (age, children, rent and illness, with their benefits) or the shadow economy to study one thing at a time, or press **Just the basics** to switch them all off. It works in the middle of a run, hides everything that belongs to the system, and is remembered for your next visit. Everything starts switched on.
+- **Switch whole systems on or off**: under "What's included", turn off other countries, politics, competing banks, household loans, life stages (age, children, rent and illness, with their benefits), public services or the shadow economy to study one thing at a time, or press **Just the basics** to switch them all off. It works in the middle of a run, hides everything that belongs to the system, and is remembered for your next visit. Everything starts switched on.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
 
 For everyone:
@@ -30,9 +30,10 @@ For everyone:
   - Untick **Independent central bank** and the governing party leans on the central bank to keep rates low, hardest in the 18 months before a vote: a boom before the election, higher inflation after (the political business cycle).
   - Voting is agent-based: each household judges the government on its own job and real income, on unemployment, inflation and growth, and on how close each side's policies are to its own views (richer households lean towards lower taxes, the unemployed towards more support). The **Public mood** chart and **Approval** tile show the polls, and the story panel explains who governs, what they're doing and why.
 - **Change policy live**: income and corporate tax, a tax-free allowance, a wealth tax on larger savings, government spending, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements, loan spreads and how much households may borrow.
+- **Public services**: healthcare, education, police and courts, transport and roads, social care, and defence. Each has its own budget slider, and together they make up government spending (move that slider to scale them all). The table under Government finances shows what each costs in total and per person, the jobs it supports, how good it is and what that does to the economy. Each party divides the money its own way.
 - **Police the shadow economy**: high taxes push work off the books and high tariffs bring in smugglers. One slider sets how strictly inspectors check. The **Shadow economy** chart shows the result and the tax lost, and zooming in on a firm or household shows who is paid off the books.
 - **Support households**: a state pension, child benefit, housing benefit, sickness benefit, unemployment benefit and a basic income, each with its own slider. The **Benefits** chart shows what they cost and the **Poverty** chart who they help.
-- **Government finances**: what the government holds or owes in money, what each tax, tariff and fine brought in over the last 12 months, and what went on public services, each benefit, interest, bank rescues and unions. Every payment is counted once, so income minus spending is always the change in the balance.
+- **Government finances**: what the government holds or owes in money, what each tax, tariff and fine brought in over the last 12 months, and what went on each public service, tax and customs inspectors, each benefit, interest, bank rescues and unions. Every payment is counted once, so income minus spending is always the change in the balance.
 - **Trigger shocks**: a technology boom, a supply shock, helicopter money, a credit crunch, a confidence crash.
 - **Zoom in on one firm or household**: click a row in the firm or household table, a dot in the firm chart, or look one up by number. A side panel shows how that agent is doing in plain words and in charts tracked month by month, and lets you change it while the economy runs:
   - a firm's productivity, a fixed markup or a fixed wage offer (untick to hand the decision back to the firm), a cash grant or levy, or forgiving its bank debt; jump from a firm to any of its workers;
@@ -66,6 +67,21 @@ One step is one month:
 - **Sickness benefit.** About 2% of workers are off sick at any time, for four months on average. Default: 50% of usual pay.
 
 Poverty is the share of people in households with less than 60% of the median income, after tax and rent, counting each child as 0.3 of an adult. Unemployment counts only people below the pension age. Rent is a transfer and isn't part of GDP here. Income tax starts at 35%, which roughly pays for these benefits and makes up for undeclared work.
+
+### Public services
+
+`services.ts` divides government spending into six budgets, each a share of potential output. A service's level is its budget compared with the usual one (between 0.1 and 2.5), reached gradually:
+
+| Service | Usual budget | Time to adjust | Effect of the level |
+| --- | --- | --- | --- |
+| Healthcare | 7% | 12 months | chance of falling ill × level^-0.8 |
+| Education | 5% | 60 months | every firm's productivity × level^0.08 |
+| Police and courts | 2% | 9 months | effective tax and customs checks × level^0.5 |
+| Transport and roads | 2.5% | 30 months | every firm's productivity × level^0.05 |
+| Social care | 3.5% | 6 months | pensioners and families pay for the care that is missing |
+| Defence | 2% | 12 months | none, beyond the jobs its spending supports |
+
+"Time to adjust" is how long a level takes to cover about two thirds of the way. At the usual budgets every level is 1 and the economy runs exactly as it would with one lump sum. The strengths are illustrative. Care costs a pensioner 10% of the average wage a month and a child 4%; whatever part the state doesn't cover comes out of what the household has to live on and counts in the poverty figures.
 
 ### The shadow economy
 
