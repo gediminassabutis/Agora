@@ -103,7 +103,17 @@ function movingAverage(v: number[], n: number): number[] {
 }
 
 /** Where each of `n` countries sits on the trade map, and how big the drawing is. */
-function mapLayout(n: number): { width: number; height: number; spots: Array<{ x: number; y: number }> } {
+export function mapLayout(n: number, narrow = false): { width: number; height: number; spots: Array<{ x: number; y: number }> } {
+  if (narrow) {
+    // Upright, for a phone: two columns, with the names above and below.
+    const rows = Math.ceil(n / 2);
+    const spots = Array.from({ length: n }, (_, k) => {
+      // Clockwise from the top left, like the wide map.
+      const right = k >= 1 && k <= rows;
+      return { x: right ? 300 : 100, y: 120 + 150 * (k === 0 ? 0 : right ? k - 1 : n - k) };
+    });
+    return { width: 400, height: 150 * rows + 90, spots };
+  }
   if (n <= 4) {
     const spots = [
       { x: 150, y: 88 },
@@ -131,21 +141,21 @@ export class WorldView {
     private readonly hooks: WorldViewHooks,
   ) {
     root.innerHTML = `
-      <section class="card story" id="world-story" aria-live="polite"></section>
-      <figure class="card wide" id="world-map-card">
-        <figcaption><h3>Who sells to whom${tipIcon("Each line is goods flowing from one country to another, in the seller's colour. Thicker means more. Hover a line for the amount.", "the trade map")}</h3><p>Average monthly trade over the last year. Bigger circles make more goods. Click a country to open it.</p></figcaption>
+      <section class="card story" id="world-story" data-tab="now" aria-live="polite"></section>
+      <figure class="card wide" id="world-map-card" data-tab="now">
+        <figcaption><h3>Who sells to whom${tipIcon("Each line is goods flowing from one country to another, in the seller's colour. Thicker means more. Hover over a line, or tap it, for the amount.", "the trade map")}</h3><p>Average monthly trade over the last year. Bigger circles make more goods. Click a country to open it.</p></figcaption>
         <div class="world-map" id="world-map"></div>
       </figure>
-      <figure class="card wide">
+      <figure class="card wide" data-tab="now">
         <figcaption><h3>Countries side by side</h3><p>Averages over the last 12 months. Click a country to open it and see or change everything inside.</p></figcaption>
         <div class="table-wrap"><table id="world-table" class="left-1 left-2"></table></div>
       </figure>
-      <figure class="card wide">
+      <figure class="card wide" data-tab="now">
         <figcaption><h3>Trade table</h3><p>Goods sold each month, from the country on the left to the country on top, and the tariff the buyer's country charges.</p></figcaption>
         <div class="table-wrap"><table id="trade-table" class="left-1"></table></div>
       </figure>
-      <h2 class="section-title">Compare over time</h2>
-      <section class="grid" id="world-charts"></section>`;
+      <h2 class="section-title" data-tab="charts">Compare over time</h2>
+      <section class="grid" id="world-charts" data-tab="charts"></section>`;
     const grid = root.querySelector("#world-charts")!;
     for (const def of compareDefs) {
       const fig = document.createElement("figure");
@@ -212,7 +222,8 @@ export class WorldView {
 
   private map(w: World): string {
     const cs = w.countries;
-    const { width: mapWidth, height: mapHeight, spots } = mapLayout(cs.length);
+    const narrow = window.innerWidth < 600;
+    const { width: mapWidth, height: mapHeight, spots } = mapLayout(cs.length, narrow);
     const size = cs.map((c) => recent(c, "realGdp"));
     const largest = Math.max(...size);
     const radius = size.map((s) => 26 + 20 * Math.sqrt(s / largest));
@@ -250,7 +261,7 @@ export class WorldView {
       .map((c, i) => {
         const { x, y } = spots[i];
         // Names go on the outside, clear of the lines: above or below for countries near the middle.
-        const middle = Math.abs(x - mapWidth / 2) < 40;
+        const middle = narrow || Math.abs(x - mapWidth / 2) < 40;
         const right = x > mapWidth / 2;
         const tx = (middle ? x : right ? x + radius[i] + 10 : x - radius[i] - 10).toFixed(1);
         const ty = !middle ? y : y < mapHeight / 2 ? y - radius[i] - 38 : y + radius[i] + 24;

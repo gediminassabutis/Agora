@@ -1,7 +1,7 @@
 /**
  * One floating tooltip for the whole page. Any element with a `data-tip`
- * attribute shows its text on hover or keyboard focus; tapping a `.tip-icon`
- * toggles it, for touch screens.
+ * attribute shows its text on hover or keyboard focus. On a touch screen only
+ * a tap on a `.tip-icon`, or on something with no action of its own, shows it.
  */
 export function installTips(): void {
   const tip = document.createElement("div");
@@ -11,6 +11,8 @@ export function installTips(): void {
   tip.hidden = true;
   document.body.appendChild(tip);
   let current: HTMLElement | null = null;
+  /** Browsers follow a tap with made-up mouse and focus events; those must not open or close tips. */
+  let touching = false;
 
   const show = (el: HTMLElement) => {
     const text = el.dataset.tip;
@@ -36,12 +38,16 @@ export function installTips(): void {
   };
   const target = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;
 
+  document.addEventListener("pointerdown", (e) => (touching = e.pointerType === "touch"), true);
+  document.addEventListener("keydown", () => (touching = false), true);
   document.addEventListener("mouseover", (e) => {
+    if (touching) return;
     const el = target(e);
     if (el && el !== current) show(el);
     else if (!el && current && !current.matches(":focus-visible")) hide();
   });
   document.addEventListener("focusin", (e) => {
+    if (touching) return;
     const el = target(e);
     if (el) show(el);
   });
@@ -52,6 +58,9 @@ export function installTips(): void {
       e.preventDefault();
       if (current === el && !tip.hidden) hide();
       else show(el);
+    } else if (touching) {
+      if (el && !el.closest("button, label, [role=button]")) show(el);
+      else hide();
     }
   });
   document.addEventListener("keydown", (e) => {
