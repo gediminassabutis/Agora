@@ -1,4 +1,5 @@
 import type { MacroSnapshot } from "./economy.ts";
+import { serviceDefs } from "./services.ts";
 
 /**
  * The government's books, read from the monthly history: what came in, what
@@ -26,7 +27,9 @@ export const incomeItems: AccountItem[] = [
 ];
 
 export const spendingItems: AccountItem[] = [
-  { id: "services", name: "Public services", help: "Goods and services the government buys from firms, including the cost of tax and customs inspectors.", get: (s) => s.govPurchases },
+  ...serviceDefs.map((d) => ({ id: d.id, name: d.name, help: `${d.pays} ${d.help}`, get: (s: MacroSnapshot) => s[`${d.id}Spending`] })),
+  { id: "services", name: "Public services", help: "Goods and services the government buys from firms, in one lump sum.", get: (s) => s.generalSpending },
+  { id: "inspectors", name: "Tax and customs inspectors", help: "What it costs to check for undeclared work and smuggling.", get: (s) => s.inspectorSpending },
   { id: "pensions", name: "Pensions", help: "The state pension, paid to everyone aged 67 and over.", get: (s) => s.pensions },
   { id: "unemployment", name: "Unemployment benefit", help: "Paid to people without a job. It jumps in a slump.", get: (s) => s.unemploymentBenefits },
   { id: "children", name: "Child benefit", help: "Paid for each child under 18.", get: (s) => s.childBenefits },

@@ -3,9 +3,10 @@ import { bankEquity } from "../sim/agents.ts";
 import { countryDefs, countryIdeas, countryLimits, type CountrySpec, MAX_COUNTRIES } from "../sim/countries.ts";
 import { type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import type { Economy, MacroSnapshot, ShockKind } from "../sim/economy.ts";
-import { parties, type PartyId, platformWith } from "../sim/politics.ts";
+import { favouredServices, parties, type PartyId, platformWith } from "../sim/politics.ts";
 import { isRetired } from "../sim/people.ts";
 import { SCENARIO_LEAD_IN, SCENARIO_RUN, scenarios, type WorldScenario, worldScenarios } from "../sim/scenarios.ts";
+import { serviceDefs, type ServiceId } from "../sim/services.ts";
 import { lorenz } from "../sim/stats.ts";
 import { allSystems, systemDefs, type SystemId, type Systems } from "../sim/systems.ts";
 import { tellStory } from "../sim/story.ts";
@@ -118,9 +119,21 @@ const fiscal: SliderDef[] = [
   { key: "taxFreeAllowance", label: "Tax-free allowance", min: 0, max: 1, step: 0.05, format: noneOr((v) => `${Math.round(v * 100)}% of avg pay`), help: "Monthly pay below this isn't taxed.", govControlled: true },
   { key: "corporateTax", label: "Corporate tax", min: 0, max: 0.5, step: 0.01, format: pct0, help: "Tax on firm profits.", govControlled: true },
   { key: "wealthTax", label: "Wealth tax", min: 0, max: 0.05, step: 0.0025, format: noneOr((v) => `${(v * 100).toFixed(2).replace(/0$/, "")}% a year`), help: "On savings above three months' pay.", govControlled: true },
-  { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Real purchases as a share of potential output.", govControlled: true },
+  { key: "govSpendingShare", label: "Government spending", min: 0, max: 0.45, step: 0.01, format: pct0, help: "Everything it buys, as a share of what the economy can make. Moves all public services together.", govControlled: true },
   { key: "enforcement", label: "Tax and customs checks", min: 0, max: 1, step: 0.05, format: noneOr(pct0), help: "How strictly undeclared work and smuggling are policed.", govControlled: true, system: "shadow" },
 ];
+const serviceSliderMax: Record<ServiceId, number> = { healthcare: 0.15, education: 0.12, policing: 0.06, transport: 0.07, socialCare: 0.09, defence: 0.08 };
+const services: SliderDef[] = serviceDefs.map((d) => ({
+  key: d.id,
+  label: d.name,
+  min: 0,
+  max: serviceSliderMax[d.id],
+  step: 0.0025,
+  format: noneOr((v) => `${(v * 100).toFixed(1)}% of output`),
+  help: d.pays,
+  govControlled: true,
+  system: "services",
+}));
 const benefits: SliderDef[] = [
   { key: "pension", label: "State pension", min: 0, max: 0.8, step: 0.05, format: noneOr(ofAvgPay), help: "Paid to everyone aged 67 and over.", govControlled: true, system: "lifeStages" },
   { key: "childBenefit", label: "Child benefit", min: 0, max: 0.25, step: 0.01, format: noneOr(ofAvgPay), help: "Paid for each child under 18.", govControlled: true, system: "lifeStages" },
@@ -198,6 +211,8 @@ function applySlider(d: SliderDef, v: number): void {
   } else {
     economy.setPolicy({ [d.key]: v } as Partial<PolicyConfig>);
     economy.log(`${d.label} set to ${d.format(v)}.`);
+    // Total spending and the budgets it is made of move together.
+    if (d.key === "govSpendingShare" || d.system === "services") syncSliders([...fiscal, ...services]);
   }
   // Collapse runs of slider moves into one log line.
   const ev = economy.events;
@@ -213,17 +228,19 @@ function minimumWageShare(e: Economy): number {
   return avg > 0 ? Math.round((e.policy.minimumWage / avg) * 20) / 20 : 0;
 }
 
+function syncSliders(defs: SliderDef[]): void {
+  for (const d of defs) {
+    const input = sliderInputs.get(d.key)!;
+    const v = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
+    input.value = String(v);
+    input.closest("label")!.querySelector("output")!.textContent = d.format(v);
+  }
+}
+
 function syncSlidersFromPolicy(): void {
   // A governing party moves the minimum wage with average pay, so read it back as a share.
   if (economy.partyGoverns) minimumWagePct = minimumWageShare(economy);
-  for (const defs of [fiscal, benefits, trade, monetary, markets]) {
-    for (const d of defs) {
-      const input = sliderInputs.get(d.key)!;
-      const v = d.key === "minimumWagePct" ? minimumWagePct : (economy.policy[d.key] as number);
-      input.value = String(v);
-      input.closest("label")!.querySelector("output")!.textContent = d.format(v);
-    }
-  }
+  syncSliders([...fiscal, ...services, ...benefits, ...trade, ...monetary, ...markets]);
   const taylor = $<HTMLInputElement>("taylor");
   taylor.checked = economy.policy.taylorRule;
   updateRuleVisibility();
@@ -241,7 +258,7 @@ function updateGovLock(): void {
   note.hidden = !locked;
   const inc = economy.politics.incumbent;
   if (locked && inc !== "you") {
-    note.textContent = `The ${parties[inc].name} sets these, the benefits${economy.systems.countries ? ", the import tariff" : ""} and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
+    note.textContent = `The ${parties[inc].name} sets these${economy.systems.services ? ", the public services" : ""}, the benefits${economy.systems.countries ? ", the import tariff" : ""} and the minimum wage while it governs. Watch them move as it carries out its plans. To set them yourself, choose "You decide" under Politics.`;
   }
 }
 
@@ -537,7 +554,7 @@ function buildPartyCards(): void {
       const p = parties[id];
       const t = platformWith(id, world.systems);
       return `<div class="party-card">${partyChip(id)}<p>${p.leaning === "left" ? "Left-leaning." : "Right-leaning."} ${p.pitch}</p><ul>
-        ${row("Income tax", pct0(t.incomeTax))}${row("Corporate tax", pct0(t.corporateTax))}${row("Government spending", pct0(t.govSpendingShare))}
+        ${row("Income tax", pct0(t.incomeTax))}${row("Corporate tax", pct0(t.corporateTax))}${row("Government spending", pct0(t.govSpendingShare))}${row("Favours", favouredServices(id).map((s) => serviceDefs.find((d) => d.id === s)!.name.toLowerCase()).join(", "), "services")}
         ${row("Unemployment benefit", pct0(t.benefitReplacement))}${row("Minimum wage", t.minimumWagePct ? `${pct0(t.minimumWagePct)} of avg pay` : "none")}
         ${row("State pension", ofAvgPay(t.pension), "lifeStages")}${row("Child benefit", ofAvgPay(t.childBenefit), "lifeStages")}
         ${row("Housing benefit", `${pct0(t.housingBenefit)} of rent`, "lifeStages")}${row("Sickness benefit", `${pct0(t.sicknessBenefit)} of usual pay`, "lifeStages")}
@@ -1499,6 +1516,7 @@ function boot(): void {
   installSystemRules();
   buildSystems();
   buildSliders($("fiscal"), fiscal);
+  buildSliders($("services"), services);
   buildSliders($("benefits"), benefits);
   buildSliders($("trade"), trade);
   buildSliders($("monetary"), monetary);

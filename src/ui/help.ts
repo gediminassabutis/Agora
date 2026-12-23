@@ -1,14 +1,17 @@
+import { serviceDefs } from "../sim/services.ts";
+
 /**
  * Plain-English explanations for every control and headline number, written
  * for someone who has never studied economics. Shown as tooltips.
  */
 export const sliderHelp: Record<string, string> = {
+  ...Object.fromEntries(serviceDefs.map((d) => [d.id, d.help])),
   incomeTax:
     "The share of everyone's pay that goes to the government as tax. Higher tax leaves people less to spend, but gives the government more money.",
   corporateTax:
     "The share of company profits paid as tax. Higher tax leaves less profit to pay out to the people who own the firms.",
   govSpendingShare:
-    "How much the government buys (think schools, roads, hospitals), compared with everything the economy can make. More spending means more sales and jobs, but more borrowing unless taxes rise too.",
+    "How much the government buys (think schools, roads, hospitals), compared with everything the economy can make. Moving it changes every public service budget by the same proportion. More spending means more sales and jobs, but more borrowing unless taxes rise too.",
   benefitReplacement:
     "What someone out of work receives each month, compared with an average pay packet. 50% means half the average wage. Higher benefits soften job losses but cost the government more.",
   pension:

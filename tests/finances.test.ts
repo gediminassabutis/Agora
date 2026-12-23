@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultConfig, modelModes } from "../src/sim/config.ts";
 import { Economy } from "../src/sim/economy.ts";
 import { governmentAccounts, governmentIncome, governmentSpending } from "../src/sim/finances.ts";
+import { serviceIds } from "../src/sim/services.ts";
 import { allSystems } from "../src/sim/systems.ts";
 import { World } from "../src/sim/world.ts";
 
@@ -34,10 +35,11 @@ describe("the government's books", () => {
     run(12);
     const all = governmentAccounts(w.home.history, 18);
     expect(all.income.map((l) => l.item.id)).toEqual(["incomeTax", "corporateTax", "wealthTax", "tariffs", "fines", "levies"]);
-    expect(all.spending.map((l) => l.item.id)).toEqual(expect.arrayContaining(["services", "pensions", "unemployment", "children", "housing", "sickness", "basicIncome", "interest", "gifts"]));
+    expect(all.spending.map((l) => l.item.id)).toEqual(expect.arrayContaining([...serviceIds, "inspectors", "pensions", "unemployment", "children", "housing", "sickness", "basicIncome", "interest", "gifts"]));
     expect(w.countries.some(({ economy }) => sum(economy, (s) => s.unionPayments) > 0)).toBe(true);
     w.setSystems(allSystems(false));
     run(12);
+    expect(governmentAccounts(w.home.history, 6).spending.map((l) => l.item.id)).toContain("services");
     for (const { economy } of w.countries) expectExplained(economy);
   });
 

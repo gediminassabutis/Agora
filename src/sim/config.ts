@@ -1,3 +1,4 @@
+import { serviceIds, type ServiceNumbers, splitBudget, totalBudget, usualBudgets } from "./services.ts";
 import { adjustIncomeTax, allSystems, type Systems } from "./systems.ts";
 
 /**
@@ -117,13 +118,14 @@ export interface StructuralConfig {
   evasionThreshold: number;
 }
 
-export interface PolicyConfig {
+/** Besides the levers below, `ServiceNumbers` holds each public service's budget as a share of potential output. */
+export interface PolicyConfig extends ServiceNumbers {
   /** Flat tax on wages and dividends. */
   incomeTax: number;
   corporateTax: number;
   /** Unemployment benefit as a share of the average wage. */
   benefitReplacement: number;
-  /** Real government purchases as a share of potential output. */
+  /** Real government purchases as a share of potential output: always the sum of the service budgets (see `updatePolicy`). */
   govSpendingShare: number;
   /** Minimum wage per efficiency unit (nominal). 0 = none. */
   minimumWage: number;
@@ -252,6 +254,7 @@ export const defaultPolicy: PolicyConfig = {
   corporateTax: 0.2,
   benefitReplacement: 0.5,
   govSpendingShare: 0.22,
+  ...usualBudgets,
   minimumWage: 0,
   inflationTarget: 0.02,
   neutralRate: 0.01,
@@ -279,6 +282,19 @@ export const defaultPolicy: PolicyConfig = {
   electionEvery: 48,
 };
 
+/**
+ * A policy with some levers changed. Government spending and the budgets it is
+ * made of stay in step: a new total moves every budget in proportion, and new
+ * budgets change the total. Given both, the total wins and the budgets say how
+ * it is divided.
+ */
+export function updatePolicy(policy: PolicyConfig, update: Partial<PolicyConfig>): PolicyConfig {
+  const next = { ...policy, ...update };
+  if (update.govSpendingShare !== undefined) return { ...next, ...splitBudget(next.govSpendingShare, next) };
+  if (serviceIds.some((id) => update[id] !== undefined)) next.govSpendingShare = totalBudget(next);
+  return next;
+}
+
 export function defaultConfig(overrides?: {
   structural?: Partial<StructuralConfig>;
   policy?: Partial<PolicyConfig>;
@@ -287,7 +303,7 @@ export function defaultConfig(overrides?: {
   const systems = { ...allSystems(true), ...overrides?.systems };
   return {
     structural: { ...defaultStructural, ...overrides?.structural },
-    policy: { ...defaultPolicy, incomeTax: adjustIncomeTax(defaultPolicy.incomeTax, systems), ...overrides?.policy },
+    policy: updatePolicy({ ...defaultPolicy, incomeTax: adjustIncomeTax(defaultPolicy.incomeTax, systems) }, overrides?.policy ?? {}),
     systems,
   };
 }

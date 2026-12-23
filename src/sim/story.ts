@@ -1,5 +1,6 @@
 import type { Economy, MacroSnapshot } from "./economy.ts";
 import { parties } from "./politics.ts";
+import { serviceDefs, serviceEffect } from "./services.ts";
 
 /**
  * Turns the numbers into a short plain-English account of what just happened
@@ -271,6 +272,9 @@ export function tellStory(e: Economy): Story {
     );
   }
 
+  // ---- public services
+  if (e.systems.services) sentences.push(...serviceSentences(before, after, e));
+
   // ---- the shadow economy
   if (e.systems.shadow) sentences.push(...shadowSentences(before, after, e));
 
@@ -373,15 +377,29 @@ function inMonths(m: number): string {
   return `${y} year${y === 1 ? "" : "s"}${r ? ` and ${r} month${r === 1 ? "" : "s"}` : ""}`;
 }
 
+/** Public services that got clearly better or worse, and what people notice. The two biggest changes only. */
+function serviceSentences(a: Record<string, number>, b: Record<string, number>, e: Economy): string[] {
+  const changes = serviceDefs
+    .map((d) => ({ d, now: b[`${d.id}Level`], diff: b[`${d.id}Level`] - a[`${d.id}Level`] }))
+    .filter((c) => Math.abs(c.diff) > 0.1)
+    .sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))
+    .slice(0, 2);
+  return changes.map(({ d, now, diff }) => {
+    const effect = d.id === "defence" ? "That changes little besides the jobs it pays for" : `Compared with usual: ${serviceEffect(d.id, e.services.level, e.systems).replace(/^[A-Z]/, (c) => c.toLowerCase())}`;
+    return `${d.name} got ${diff > 0 ? "better" : "worse"} with its budget: it is now at ${pct(now, 0)} of its usual level. ${effect}.`;
+  });
+}
+
 /** Undeclared work and smuggling: what changed, why, and what it costs the government. */
 function shadowSentences(a: Record<string, number>, b: Record<string, number>, e: Economy): string[] {
   const out: string[] = [];
   const cost = `The government misses out on tax worth ${pct(b.taxGap)} of GDP.`;
   const diff = b.undeclaredShare - a.undeclaredShare;
-  const { enforcement, incomeTax } = e.policy;
+  const { incomeTax } = e.policy;
+  const enforcement = e.enforcement;
   if (diff > 0.02) {
     const why =
-      enforcement < 0.35 ? " Few inspectors are checking, so dodging tax feels safe." : incomeTax > 0.4 ? " Taxes are high, so firms and workers save a lot by not declaring pay." : "";
+      enforcement < 0.35 ? (e.policy.enforcement < 0.35 ? " Few inspectors are checking, so dodging tax feels safe." : " Police and courts are short of money, so few cheats are caught.") : incomeTax > 0.4 ? " Taxes are high, so firms and workers save a lot by not declaring pay." : "";
     out.push(`More people are paid off the books: ${pct(b.undeclaredShare, 0)} of those at work, up from ${pct(a.undeclaredShare, 0)}.${why} ${cost}`);
   } else if (diff < -0.02) {
     const why = enforcement > 0.65 ? " Strict inspections make dodging tax risky." : "";

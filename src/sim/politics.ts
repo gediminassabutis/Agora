@@ -2,6 +2,7 @@ import type { GovernmentMode, PolicyConfig } from "./config.ts";
 import type { Economy, MacroSnapshot } from "./economy.ts";
 import { inWorkforce } from "./people.ts";
 import { Rng } from "./rng.ts";
+import { type ServiceNumbers, splitBudget, usualBudgets } from "./services.ts";
 import { adjustIncomeTax, incomeTaxSaved, type Systems } from "./systems.ts";
 
 /**
@@ -48,6 +49,8 @@ export interface Party {
   /** One line on what the party stands for. */
   pitch: string;
   platform: Platform;
+  /** How it divides government spending between the public services (adds up to 1). */
+  priorities: ServiceNumbers;
   /** Debt / GDP above which the party starts cutting back. */
   debtLimit: number;
   /** How much it raises spending (share of output) when unemployment is high. */
@@ -77,6 +80,7 @@ export const parties: Record<PartyId, Party> = {
       importTariff: 0.04,
       enforcement: 0.6,
     },
+    priorities: { healthcare: 0.34, education: 0.24, policing: 0.07, transport: 0.11, socialCare: 0.18, defence: 0.06 },
     debtLimit: 1.2,
     stimulus: 0.04,
   },
@@ -101,6 +105,7 @@ export const parties: Record<PartyId, Party> = {
       importTariff: 0.01,
       enforcement: 0.4,
     },
+    priorities: { healthcare: 0.3, education: 0.22, policing: 0.12, transport: 0.13, socialCare: 0.12, defence: 0.11 },
     debtLimit: 0.7,
     stimulus: 0.02,
   },
@@ -110,6 +115,12 @@ export const parties: Record<PartyId, Party> = {
 export function platformWith(id: PartyId, systems: Systems): Platform {
   const { platform } = parties[id];
   return { ...platform, incomeTax: adjustIncomeTax(platform.incomeTax, systems) };
+}
+
+/** Services that get a bigger share of the budget from this party than usual. */
+export function favouredServices(id: PartyId): Array<keyof ServiceNumbers> {
+  const usual = splitBudget(1, usualBudgets);
+  return (Object.keys(usual) as Array<keyof ServiceNumbers>).filter((s) => parties[id].priorities[s] > usual[s] + 0.01);
 }
 
 export function otherParty(id: PartyId): PartyId {
@@ -484,7 +495,11 @@ export class Politics {
       return Math.abs(next - target) < 1e-3 * Math.max(1, Math.abs(target)) ? target : next;
     };
     const avgWage = e.averageWageOffer();
+    const budgets = splitBudget(t.govSpendingShare, party.priorities);
+    for (const id of Object.keys(budgets) as Array<keyof ServiceNumbers>) budgets[id] = move(p[id], budgets[id]);
     e.setPolicy({
+      // The total below decides how much there is; these decide how it is divided.
+      ...budgets,
       incomeTax: clamp(move(p.incomeTax, t.incomeTax), 0, 0.6),
       corporateTax: clamp(move(p.corporateTax, t.corporateTax), 0, 0.5),
       govSpendingShare: clamp(move(p.govSpendingShare, t.govSpendingShare), 0.05, 0.45),

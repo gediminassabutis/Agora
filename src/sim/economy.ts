@@ -9,16 +9,20 @@ import {
   type TaxKind,
 } from "./agents.ts";
 import { Banking } from "./banking.ts";
-import type { GovernmentMode, PolicyConfig, SimConfig, StructuralConfig } from "./config.ts";
+import { type GovernmentMode, type PolicyConfig, type SimConfig, type StructuralConfig, updatePolicy } from "./config.ts";
 import { ADULT_AGE, inWorkforce, isRetired, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare, WITHOUT_LIFE_STAGES } from "./people.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
+import { PublicServices, serviceDefs, type ServiceId } from "./services.ts";
 import { ShadowEconomy } from "./shadow.ts";
 import { gini, mean, median, topShare } from "./stats.ts";
 import { systemDefs, type Systems } from "./systems.ts";
 
+/** What the government spent on each public service this month, and how good each is (1 = usual). */
+type ServiceSnapshot = Record<`${ServiceId}Spending` | `${ServiceId}Level`, number>;
+
 /** One month of aggregate (macro) indicators, all derived from agent states. */
-export interface MacroSnapshot {
+export interface MacroSnapshot extends ServiceSnapshot {
   month: number;
   /** Units produced this month. */
   realGdp: number;
@@ -37,7 +41,11 @@ export interface MacroSnapshot {
   realWage: number;
   /** Nominal household consumption. */
   consumption: number;
+  /** Everything the government bought: the services, `generalSpending` and `inspectorSpending`. */
   govPurchases: number;
+  /** Public services bought as one lump sum, while they aren't told apart. */
+  generalSpending: number;
+  inspectorSpending: number;
   investment: number;
   /** Government debt / annualised nominal GDP. */
   debtToGdp: number;
@@ -203,6 +211,8 @@ export class Economy {
   politics: Politics;
   /** Undeclared work, smuggling and the inspectors who look for them. */
   readonly shadow: ShadowEconomy;
+  /** What government spending goes on, and what the country gets for it. */
+  readonly services: PublicServices;
 
   history: MacroSnapshot[] = [];
   events: EventLogEntry[] = [];
@@ -240,6 +250,7 @@ export class Economy {
 
     this.banking = new Banking(this, 0.1 * this.structural.firms * this.structural.initialFirmCash * 2);
     this.createAgents();
+    this.services = new PublicServices(this);
     this.shadow = new ShadowEconomy(this, this.structural.seed, this.structural.households);
     this.politics = new Politics(this.structural.seed, this.structural.households, this.policy.government, this.policy.electionEvery);
     this.initialCashTotal = this.totalCash();
@@ -457,6 +468,8 @@ export class Economy {
     this.updateExpectations();
     const avgWagePrev = prev.avgWage > 0 ? prev.avgWage : s.initialWage;
 
+    this.serviceEffects();
+
     // 0. A month of life: birthdays, births, illness, retirement and death.
     if (this.systems.lifeStages) this.life(avgWagePrev);
 
@@ -508,6 +521,21 @@ export class Economy {
       f.revenue = 0;
     }
     this.flows = { avgWagePrev, wages: wagesPaid, households: 0, government: 0, investment: 0 };
+  }
+
+  /** Public services get better or worse with their budgets, and with them people's health and what workers can make. */
+  private serviceEffects(): void {
+    const change = this.services.beginMonth();
+    if (change !== 1) {
+      for (const f of this.firms) f.productivity *= change;
+      this.trendProductivity *= change;
+    }
+    if (this.systems.lifeStages) this.structural.illnessRate = this.configured.illnessRate * this.services.illness;
+  }
+
+  /** How far tax and customs checks really get: the policy, helped or held back by police and courts. */
+  get enforcement(): number {
+    return Math.min(1, this.policy.enforcement * this.services.policing);
   }
 
   /** Ageing, children and illness, and what follows for jobs, homes and savings. */
@@ -852,11 +880,13 @@ export class Economy {
     const rateEffect = Math.max(0.5, 1 - s.rateSensitivity * (realRate - p.neutralRate));
     for (const id of ids) {
       const h = this.households[id];
-      const desired =
+      const wanted =
         h.spendingFactor *
         p.confidence *
         (1 + s.childSpending * h.children.length) *
         (s.mpcIncome * rateEffect * Math.max(0, h.expectedIncome - h.debtPayment) + s.mpcWealth * Math.max(0, h.cash));
+      // Care the state doesn't provide has to be bought.
+      const desired = Math.max(0, wanted + this.careCost(h));
       // Short of cash this month: borrow the difference if the bank agrees.
       if (desired > h.cash) this.banking.lendToHousehold(h, desired - Math.max(0, h.cash));
       const budget = Math.min(desired, Math.max(0, h.cash));
@@ -907,7 +937,8 @@ export class Economy {
 
   private governmentPurchases(prev: MacroSnapshot): { units: number; spent: number } {
     const price = prev.producerPrice > 0 ? prev.producerPrice : this.structural.initialPrice;
-    const budget = (this.policy.govSpendingShare + this.shadow.inspectorCost()) * this.potentialOutput() * price;
+    const inspectors = this.shadow.inspectorCost();
+    const budget = (this.policy.govSpendingShare + inspectors) * this.potentialOutput() * price;
     // Split into many small orders so purchases spread across firms.
     const orders = 40;
     let units = 0;
@@ -918,6 +949,7 @@ export class Economy {
       spent += res.spent;
     }
     this.government.purchases = spent;
+    this.services.book(spent, inspectors);
     return { units, spent };
   }
 
@@ -1233,7 +1265,7 @@ export class Economy {
   }
 
   setPolicy(update: Partial<PolicyConfig>): void {
-    for (const [key, value] of Object.entries(update) as Array<[keyof PolicyConfig, never]>) {
+    for (const [key, value] of Object.entries(updatePolicy(this.policy, update)) as Array<[keyof PolicyConfig, never]>) {
       if (this.policy[key] !== value) {
         (this.policy as unknown as Record<string, unknown>)[key] = value;
       }
@@ -1249,6 +1281,7 @@ export class Economy {
       if (id === "banks") this.banking.setCompeting(on);
       if (id === "shadow" && !on) this.shadow.stop();
       if (id === "lifeStages") this.setLifeStages(on);
+      if (id === "services" && on) this.services.start();
       if (incomeTax) this.policy.incomeTax = Math.min(0.6, Math.max(0, this.policy.incomeTax + (on ? incomeTax : -incomeTax)));
       this.log(on ? `${name} switched on.` : `${name} switched off. ${off}`);
     }
@@ -1348,6 +1381,9 @@ export class Economy {
       realWage: avgWage / priceLevel,
       consumption: hhSpent,
       govPurchases: govSpent,
+      generalSpending: this.services.general,
+      inspectorSpending: this.services.inspectors,
+      ...this.serviceNumbers(),
       investment: invSpent,
       debtToGdp: Math.max(0, -gov.cash) / Math.max(1e-9, 12 * (month === 0 ? output * priceLevel : nominalGdp)),
       deficitToGdp: month === 0 ? 0 : deficit / Math.max(1e-9, nominalGdp),
@@ -1404,9 +1440,19 @@ export class Economy {
     };
   }
 
-  /** Income after tax and rent, adjusted for the number of mouths to feed. */
+  private serviceNumbers(): ServiceSnapshot {
+    const { spent, level } = this.services;
+    return Object.fromEntries(serviceDefs.flatMap(({ id }) => [[`${id}Spending`, spent[id]], [`${id}Level`, level[id]]])) as ServiceSnapshot;
+  }
+
+  /** Income after tax, rent and any care the state doesn't provide, adjusted for the number of mouths to feed. */
   livingStandard(h: Household): number {
-    return h.income / needs(h);
+    return (h.income - this.careCost(h)) / needs(h);
+  }
+
+  /** What this household pays for care this month (negative = saves, because the state does more than usual). */
+  careCost(h: Household): number {
+    return this.services.careCost(h, this.flows.avgWagePrev);
   }
 
   /** Below this living standard a household counts as poor: 60% of the typical one. */
