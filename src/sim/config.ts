@@ -102,7 +102,7 @@ export interface StructuralConfig {
   bankSwitchRate: number;
   /** Age (years) at which people stop working and draw a pension. */
   pensionAge: number;
-  /** Monthly chance that someone aged 22 to 42 has a child. */
+  /** Monthly chance that someone aged 22 to 42 has a child, while births and deaths are switched off. See also `childrenPerCouple`. */
   birthRate: number;
   /** Extra a household spends per child, relative to the same household without. */
   childSpending: number;
@@ -150,6 +150,8 @@ export interface PolicyConfig extends ServiceNumbers {
   householdLoanLimit: number;
   /** Household confidence multiplier on consumption (1 = normal). */
   confidence: number;
+  /** Children a couple has over a lifetime, while births and deaths are switched on. About 2 keeps the population steady. */
+  childrenPerCouple: number;
   /** Monthly pay below this share of the average wage is not taxed (0 = none). */
   taxFreeAllowance: number;
   /** Annual tax on household savings above three months of average pay. */
@@ -268,6 +270,7 @@ export const defaultPolicy: PolicyConfig = {
   maxLeverage: 6,
   householdLoanLimit: 0.5,
   confidence: 1,
+  childrenPerCouple: 2,
   taxFreeAllowance: 0,
   wealthTax: 0,
   basicIncome: 0,

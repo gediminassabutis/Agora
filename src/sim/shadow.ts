@@ -75,15 +75,19 @@ export class ShadowEconomy {
   /** Own random stream, so inspections don't disturb the rest of the model's luck. */
   private readonly rng: Rng;
   /** How reluctant each household is to break the rules (1 = typical). */
-  private readonly caution: Float64Array;
+  private readonly caution: number[] = [];
   /** Months until each firm (by generation) forgets being caught. */
   private readonly caught = new Map<number, number>();
 
   constructor(economy: Economy, seed: number, households: number) {
     this.economy = economy;
     this.rng = new Rng((seed ^ 0x51ad_0e55) >>> 0);
-    this.caution = new Float64Array(households);
-    for (let i = 0; i < households; i++) this.caution[i] = this.rng.lognormal(1, 0.5);
+    for (let i = 0; i < households; i++) this.addPerson(i);
+  }
+
+  /** Someone new to the workforce: how cautious are they about breaking the rules? */
+  addPerson(id: number): void {
+    this.caution[id] = this.rng.lognormal(1, 0.5);
   }
 
   /** When off, all pay is declared, nothing is smuggled and there are no inspectors. */
@@ -169,7 +173,7 @@ export class ShadowEconomy {
     for (const f of e.firms) {
       if (!this.rng.chance(chance) || f.taxDodged <= 0) continue;
       this.fine(f, Math.min(FINE_MONTHS * f.taxDodged, FINE_CASH_LIMIT * Math.max(0, f.cash)));
-      for (const id of f.workers) e.households[id].undeclared = false;
+      for (const id of f.workers) e.household(id).undeclared = false;
       this.caught.set(f.generation, CAUGHT_MEMORY);
     }
   }

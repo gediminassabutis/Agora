@@ -10,7 +10,7 @@ import {
 } from "./agents.ts";
 import { Banking } from "./banking.ts";
 import { type GovernmentMode, type PolicyConfig, type SimConfig, type StructuralConfig, updatePolicy } from "./config.ts";
-import { ADULT_AGE, inWorkforce, isRetired, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare, WITHOUT_LIFE_STAGES } from "./people.ts";
+import { ADULT_AGE, birthRateFor, CHILD_LEAVES, FIRST_CHILD_AGE, inWorkforce, isRetired, LAST_CHILD_AGE, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare, WITHOUT_LIFE_STAGES } from "./people.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
 import { PublicServices, serviceDefs, type ServiceId } from "./services.ts";
@@ -105,6 +105,12 @@ export interface MacroSnapshot extends ServiceSnapshot {
   /** The same for children and for pensioners. */
   childPoverty: number;
   pensionerPoverty: number;
+  /** Adults (one per household) and the children living with them. */
+  adults: number;
+  children: number;
+  /** Births and deaths this month. */
+  births: number;
+  deaths: number;
   /** Share of adults past the pension age. */
   retiredShare: number;
   /** Share of people in work who are off sick. */
@@ -177,6 +183,18 @@ export interface EventLogEntry {
   text: string;
 }
 
+/** What is remembered of someone who died, for the zoom-in panel. */
+export interface Obituary {
+  month: number;
+  /** In years. */
+  age: number;
+  /** Households that inherited. */
+  heirs: number[];
+}
+
+/** However few children people have, a country keeps at least this share of its first households, so there is always an economy left. */
+const SMALLEST_POPULATION = 0.2;
+
 const NOTHING_BOUGHT = { units: 0, spent: 0 };
 
 export class Economy {
@@ -189,7 +207,10 @@ export class Economy {
   readonly rng: Rng;
 
   month = 0;
+  /** Everyone alive. Numbers are never reused, so look people up with `householdById`. */
   households: Household[] = [];
+  private readonly byId: Array<Household | undefined> = [];
+  readonly obituaries = new Map<number, Obituary>();
   firms: Firm[] = [];
   /** Competing banks: savings, loans to firms and households. */
   banking: Banking;
@@ -221,6 +242,9 @@ export class Economy {
   private readonly bigPurchaseRng: Rng;
   /** Own random stream for births, deaths and illness. */
   private readonly lifeRng: Rng;
+  /** Own random stream for who inherits and what new adults are like. */
+  private readonly populationRng: Rng;
+  private vitals = { births: 0, deaths: 0 };
   private firmGeneration = 0;
   private bankruptciesThisMonth = 0;
   /** Monthly expected inflation, partially anchored to the target. */
@@ -243,6 +267,7 @@ export class Economy {
     this.rng = new Rng(this.structural.seed);
     this.bigPurchaseRng = new Rng((this.structural.seed ^ 0x2f0b4c47) >>> 0);
     this.lifeRng = new Rng((this.structural.seed ^ 0x11fe_c1c1) >>> 0);
+    this.populationRng = new Rng((this.structural.seed ^ 0x3b1d_7a95) >>> 0);
     this.expectedInflation = this.policy.inflationTarget / 12;
     this.trendProductivity = this.structural.initialProductivity;
     this.government = { cash: 0, taxes: 0, taxesByKind: noTaxes(), benefits: 0, benefitsByKind: noBenefits(), purchases: 0, interest: 0, bailouts: 0, gifts: 0, levies: 0 };
@@ -270,6 +295,7 @@ export class Economy {
     this.currency = 1;
     this.month = 0;
     this.events = [];
+    this.obituaries.clear();
     this.politics.elections = this.politics.elections.map((r) => ({ ...r, month: r.month - offset }));
   }
 
@@ -283,34 +309,18 @@ export class Economy {
       const own = r.lognormal(1, s.ownershipSigma);
       ownershipTotal += own;
       const age = randomAge(this.lifeRng);
-      this.households.push({
-        id: i,
+      const h = this.addHousehold({
         cash: s.initialHouseholdCash * r.lognormal(1, 0.5),
         skill: r.lognormal(1, s.skillSigma),
         ownership: own,
-        employer: null,
         wage: s.initialWage,
-        monthsUnemployed: 0,
         expectedIncome: s.initialWage * 0.75,
-        income: 0,
-        consumption: 0,
-        lastSupplier: null,
-        spendingFactor: 1,
-        seeksWork: true,
         bank: i % this.banking.banks.length,
-        loan: 0,
-        debtPayment: 0,
-        missedPayments: 0,
-        creditBan: 0,
         age,
-        children: randomChildren(age, s, this.lifeRng),
+        children: randomChildren(age, this.birthRate, this.lifeRng),
         renter: false,
-        sick: false,
-        rent: 0,
-        benefits: 0,
-        undeclared: false,
+        parent: null,
       });
-      const h = this.households[i];
       h.renter = randomRenter(h.skill, s, this.lifeRng);
     }
     for (const h of this.households) h.ownership /= ownershipTotal;
@@ -321,7 +331,7 @@ export class Economy {
     const order = r.shuffle(this.households.filter((h) => inWorkforce(h, s)).map((h) => h.id));
     const employedCount = Math.round(order.length * 0.95);
     for (let k = 0; k < employedCount; k++) {
-      const h = this.households[order[k]];
+      const h = this.household(order[k]);
       this.hire(this.firms[k % this.firms.length], h);
     }
     for (const f of this.firms) {
@@ -336,6 +346,44 @@ export class Economy {
       this.firms.reduce((a, f) => a + f.cash, 0) +
       this.banking.cash
     );
+  }
+
+  /** A new household with the next free number. */
+  private addHousehold(start: Pick<Household, "cash" | "skill" | "ownership" | "wage" | "expectedIncome" | "bank" | "age" | "children" | "renter" | "parent">): Household {
+    const h: Household = {
+      id: this.byId.length,
+      employer: null,
+      monthsUnemployed: 0,
+      income: 0,
+      consumption: 0,
+      lastSupplier: null,
+      spendingFactor: 1,
+      seeksWork: true,
+      loan: 0,
+      debtPayment: 0,
+      missedPayments: 0,
+      creditBan: 0,
+      sick: false,
+      rent: 0,
+      benefits: 0,
+      undeclared: false,
+      ...start,
+    };
+    this.households.push(h);
+    this.byId.push(h);
+    return h;
+  }
+
+  /** The household with this number, if that person is still alive. */
+  householdById(id: number): Household | undefined {
+    return this.byId[id];
+  }
+
+  /** The same, for numbers known to be alive, such as a firm's workers. */
+  household(id: number): Household {
+    const h = this.byId[id];
+    if (!h) throw new Error(`Household #${id} no longer exists.`);
+    return h;
   }
 
   private newFirm(id: number, cash: number): Firm {
@@ -458,6 +506,7 @@ export class Economy {
     gov.taxes = gov.benefits = gov.purchases = gov.interest = gov.bailouts = 0;
     gov.taxesByKind = noTaxes();
     gov.benefitsByKind = noBenefits();
+    this.vitals = { births: 0, deaths: 0 };
     for (const h of this.households) {
       h.income = 0;
       h.consumption = 0;
@@ -484,7 +533,7 @@ export class Economy {
     const allowance = p.taxFreeAllowance * avgWagePrev;
     for (const f of this.firms) {
       let absent = 0;
-      for (const id of f.workers) if (this.households[id].sick) absent += this.households[id].skill;
+      for (const id of f.workers) if (this.household(id).sick) absent += this.household(id).skill;
       f.output = Math.max(0, f.labour - absent) * f.productivity;
       f.inventory = f.inventory * 0.98 + f.output;
       f.wageBill = 0;
@@ -492,7 +541,7 @@ export class Economy {
       f.taxDodged = 0;
       const unpaid: Household[] = [];
       for (const id of f.workers) {
-        const h = this.households[id];
+        const h = this.household(id);
         if (h.sick) continue; // off sick: the government steps in, below
         const gross = f.wageOffer * h.skill;
         const { paid, tax } = this.shadow.payWorker(f, h, gross, allowance);
@@ -541,37 +590,114 @@ export class Economy {
   /** Ageing, children and illness, and what follows for jobs, homes and savings. */
   private life(avgWage: number): void {
     const s = this.structural;
-    for (const h of this.households) {
-      const event = liveOneMonth(h, s, this.lifeRng);
+    const smallest = SMALLEST_POPULATION * s.households;
+    // A copy, because people join and leave along the way.
+    for (const h of [...this.households]) {
+      const { event, born, grownUp } = liveOneMonth(h, s, this.birthRate, this.lifeRng);
+      if (born) this.vitals.births++;
+      if (this.systems.population) for (let k = 0; k < grownUp; k++) this.comeOfAge(h, avgWage);
       if (event === null) continue;
       if (h.employer !== null) this.fire(this.firms[h.employer], h);
-      if (event === "died") this.succeed(h, avgWage);
+      if (event === "retired") continue;
+      this.vitals.deaths++;
+      this.settleDebts(h);
+      if (this.systems.population && this.households.length > smallest) this.bury(h);
+      else this.succeed(h, avgWage);
     }
   }
 
-  /**
-   * Someone dies. Their savings pay off what they owe (the bank loses the
-   * rest) and a 20-year-old heir takes over what is left, shares included.
-   */
-  private succeed(h: Household, avgWage: number): void {
+  /** Monthly chance that someone aged 22 to 42 has a child. */
+  private get birthRate(): number {
+    return this.systems.population ? birthRateFor(this.policy.childrenPerCouple) : this.structural.birthRate;
+  }
+
+  /** A child turns 18 and sets up a household, with no savings yet. */
+  private comeOfAge(parent: Household, avgWage: number): void {
+    const h = this.addHousehold({
+      cash: 0,
+      skill: 1,
+      ownership: 0,
+      wage: 0,
+      expectedIncome: 0,
+      bank: parent.bank,
+      age: CHILD_LEAVES * 12,
+      children: [],
+      renter: false,
+      parent: parent.id,
+    });
+    this.politics.addVoter(h.id);
+    this.shadow.addPerson(h.id);
+    this.startAdultLife(h, avgWage, this.populationRng);
+  }
+
+  /** Every new adult starts here, whether they grew up or took over from someone who died: their skill, home and first job search. */
+  private startAdultLife(h: Household, avgWage: number, r: Rng): void {
     const s = this.structural;
-    const r = this.lifeRng;
-    if (h.loan > 0) {
-      this.banking.repayHousehold(h, h.loan);
-      this.banking.writeOffHousehold(h);
-    }
-    h.age = ADULT_AGE * 12;
-    h.children = [];
-    h.sick = false;
     h.skill = r.lognormal(1, s.skillSigma);
     h.renter = randomRenter(h.skill, s, r);
     h.wage = 0.8 * avgWage * h.skill;
     h.expectedIncome = 0.6 * avgWage;
+  }
+
+  /** The savings of someone who died pay off what they owe. The bank loses the rest. */
+  private settleDebts(h: Household): void {
+    if (h.loan <= 0) return;
+    this.banking.repayHousehold(h, h.loan);
+    this.banking.writeOffHousehold(h);
+  }
+
+  /**
+   * Someone dies and leaves the population. Children still at home move in
+   * with another family. Savings and shares are split between grown-up
+   * children; without any, they go to that family or to a younger relative.
+   */
+  private bury(h: Household): void {
+    this.households.splice(this.households.indexOf(h), 1);
+    this.byId[h.id] = undefined;
+
+    const age = h.age / 12;
+    const heirs = this.households.filter((x) => x.parent === h.id);
+    if (h.children.length > 0) {
+      const room = MAX_CHILDREN - h.children.length;
+      const family = this.findRelative((x) => x.age >= FIRST_CHILD_AGE * 12 && x.age < (LAST_CHILD_AGE + CHILD_LEAVES) * 12 && x.children.length <= room);
+      family.children.push(...h.children);
+      if (heirs.length === 0) heirs.push(family);
+    }
+    if (heirs.length === 0) heirs.push(this.findRelative((x) => age - x.age / 12 >= 20 && age - x.age / 12 <= 45));
+
+    const cash = h.cash / heirs.length;
+    for (const heir of heirs) {
+      this.pay(h, heir, cash);
+      heir.ownership += h.ownership / heirs.length;
+    }
+    // Rounding dust, either way.
+    this.pay(h, heirs[0], h.cash);
+    this.pay(heirs[0], h, -h.cash, true);
+    this.obituaries.set(h.id, { month: this.month, age: Math.floor(age), heirs: heirs.map((x) => x.id) });
+  }
+
+  /** Someone who fits, or anyone at all if nobody turns up who does. */
+  private findRelative(fits: (h: Household) => boolean): Household {
+    const r = this.populationRng;
+    for (let k = 0; k < 50; k++) {
+      const h = r.pick(this.households);
+      if (fits(h)) return h;
+    }
+    return r.pick(this.households);
+  }
+
+  /** Someone dies and a 20-year-old heir takes over what is left, shares included. */
+  private succeed(h: Household, avgWage: number): void {
+    h.age = ADULT_AGE * 12;
+    h.children = [];
+    h.sick = false;
+    h.parent = null;
     h.monthsUnemployed = 0;
     h.missedPayments = 0;
     h.creditBan = 0;
     h.spendingFactor = 1;
     h.seeksWork = true;
+    this.startAdultLife(h, avgWage, this.lifeRng);
   }
 
   private payBenefit(h: Household, kind: BenefitKind, amount: number): void {
@@ -760,14 +886,14 @@ export class Economy {
     // Natural churn and layoffs.
     for (const f of this.firms) {
       for (const id of [...f.workers]) {
-        if (r.chance(s.separationRate)) this.fire(f, this.households[id]);
+        if (r.chance(s.separationRate)) this.fire(f, this.household(id));
       }
       if (f.labour > f.desiredLabour * 1.05 && f.workers.length > 0) {
         const shuffled = r.shuffle([...f.workers]);
         let quota = Math.max(1, Math.ceil(f.workers.length * s.maxLayoffShare));
         for (const id of shuffled) {
           if (f.labour <= f.desiredLabour * 1.05 || quota-- <= 0) break;
-          this.fire(f, this.households[id]);
+          this.fire(f, this.household(id));
         }
       }
     }
@@ -879,7 +1005,7 @@ export class Economy {
     const realRate = this.centralBank.rate - this.expectedInflation * 12;
     const rateEffect = Math.max(0.5, 1 - s.rateSensitivity * (realRate - p.neutralRate));
     for (const id of ids) {
-      const h = this.households[id];
+      const h = this.household(id);
       const wanted =
         h.spendingFactor *
         p.confidence *
@@ -1068,7 +1194,7 @@ export class Economy {
       const pool = { cash: 0 };
       this.pay(f, pool, f.cash);
       this.distributeDividends(pool);
-      for (const id of [...f.workers]) this.fire(f, this.households[id]);
+      for (const id of [...f.workers]) this.fire(f, this.household(id));
       for (const h of this.households) if (h.lastSupplier === f.id) h.lastSupplier = null;
       this.bankruptciesThisMonth++;
 
@@ -1097,7 +1223,7 @@ export class Economy {
    * labour; switching off job search makes an employed household quit.
    */
   editHousehold(id: number, edit: HouseholdEdit): void {
-    const h = this.households[id];
+    const h = this.householdById(id);
     if (!h) return;
     const changes: string[] = [];
     if (edit.skill !== undefined && edit.skill > 0 && edit.skill !== h.skill) {
@@ -1114,7 +1240,7 @@ export class Economy {
       if (!h.seeksWork && h.employer !== null) this.fire(this.firms[h.employer], h);
       changes.push(h.seeksWork ? "looks for work again" : "stops working");
     }
-    if (edit.age !== undefined && edit.age >= ADULT_AGE && edit.age !== Math.floor(h.age / 12)) {
+    if (edit.age !== undefined && edit.age >= CHILD_LEAVES && edit.age !== Math.floor(h.age / 12)) {
       h.age = Math.round(edit.age * 12);
       if (isRetired(h, this.structural)) {
         h.sick = false;
@@ -1137,7 +1263,7 @@ export class Economy {
 
   /** The household leaves its job (it keeps looking for a new one unless job search is off). */
   quitJob(id: number): void {
-    const h = this.households[id];
+    const h = this.householdById(id);
     if (!h || h.employer === null) return;
     const f = this.firms[h.employer];
     this.fire(f, h);
@@ -1180,7 +1306,7 @@ export class Economy {
    * `pay`, so the books stay balanced. Returns the amount actually moved.
    */
   grant(target: { kind: "household"; id: number } | { kind: "firm"; generation: number }, amount: number): number {
-    const agent = target.kind === "household" ? this.households[target.id] : this.firmByGeneration(target.generation);
+    const agent = target.kind === "household" ? this.householdById(target.id) : this.firmByGeneration(target.generation);
     if (!agent || amount === 0) return 0;
     const name = target.kind === "household" ? `Household #${target.id}` : `Firm #${target.generation}`;
     if (amount > 0) {
@@ -1206,7 +1332,7 @@ export class Economy {
 
   /** The bank writes off a household's whole loan. Unlike a default, it can borrow again straight away. */
   forgiveHouseholdLoan(id: number): void {
-    const h = this.households[id];
+    const h = this.householdById(id);
     if (!h || h.loan <= 0) return;
     const bank = this.banking.banks[h.bank].name;
     const amount = this.banking.writeOffHousehold(h);
@@ -1421,6 +1547,10 @@ export class Economy {
       housingBenefits: gov.benefitsByKind.housing,
       sicknessBenefits: gov.benefitsByKind.sickness,
       ...this.povertyRates(month === 0),
+      adults: hh.length,
+      children: hh.reduce((a, x) => a + x.children.length, 0),
+      births: this.vitals.births,
+      deaths: this.vitals.deaths,
       retiredShare: 1 - workingAge.length / hh.length,
       sickShare: employed.length > 0 ? 1 - atWork.length / employed.length : 0,
       shadowShare: output > 0 ? hidden.output / output : 0,

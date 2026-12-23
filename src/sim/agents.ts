@@ -55,6 +55,8 @@ export interface Household extends Borrower {
   benefits: number;
   /** Paid off the books in its current job, with no tax deducted. */
   undeclared: boolean;
+  /** The household they grew up in, if they were born during the run. */
+  parent: number | null;
 }
 
 export interface Firm extends Borrower {

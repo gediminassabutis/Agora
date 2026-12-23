@@ -189,7 +189,7 @@ export class World {
   }
 
   private sizes(): number[] {
-    const weight = this.countries.map(({ def }) => def.households * def.productivity);
+    const weight = this.countries.map(({ def, economy }) => economy.households.length * def.productivity);
     const total = weight.reduce((a, w) => a + w, 0);
     return weight.map((w) => w / total);
   }
@@ -300,6 +300,8 @@ export class World {
     if (this.flows.length > 12) this.flows.shift();
 
     const month = this.month + 1;
+    // Populations grow and shrink, and trade with them.
+    this.size = this.sizes();
     if (this.systems.countries) this.setSharedRates();
     for (const { economy } of this.countries) economy.beginMonth();
     if (this.systems.countries) this.shareBudgets();
@@ -437,10 +439,10 @@ export class World {
     for (const u of this.unionList) {
       if (!u.budget) continue;
       const last = u.members.map((i) => {
-        const { economy: e, def } = this.countries[i];
+        const { economy: e } = this.countries[i];
         const s = e.history[e.history.length - 1];
         // Amounts are compared in the first member's money.
-        return { i, people: def.households, unemployment: s.unemployment, paysIn: UNION_BUDGET * s.nominalGdp * this.rate(u.members[0], i) };
+        return { i, people: e.households.length, unemployment: s.unemployment, paysIn: UNION_BUDGET * s.nominalGdp * this.rate(u.members[0], i) };
       });
       const people = last.reduce((a, m) => a + m.people, 0);
       const typical = last.reduce((a, m) => a + m.unemployment * m.people, 0) / people;
