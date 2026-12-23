@@ -12,7 +12,7 @@ New to economics? The dashboard is built to be picked up without any background:
 - **Ready-made scenarios**: Recession, Interest rate hike, Government stimulus, Energy crisis, Technology boom, Austerity, tax inspectors sent home, a left-leaning or right-leaning government taking power, and politicians taking control of interest rates before an election. One click starts a fresh economy, plays two normal years, makes the change and plays three more, then pauses.
 - **"What's happening" panel** explains in plain words what just happened and why: since your last change (or over the last year), what happened to output, jobs, prices, interest rates, wages, debt and lending, including slumps and price spikes that have already passed.
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
-- **Switch whole systems on or off**: under "What's included", turn off other countries, politics, competing banks, household loans, life stages (age, children, rent and illness, with their benefits), births and deaths, public services or the shadow economy to study one thing at a time, or press **Just the basics** to switch them all off. It works in the middle of a run, hides everything that belongs to the system, and is remembered for your next visit. Everything starts switched on.
+- **Switch whole systems on or off**: under "What's included", turn off other countries, politics, competing banks, household loans, life stages (age, children, rent and illness, with their benefits), births and deaths, schools and universities, public services or the shadow economy to study one thing at a time, or press **Just the basics** to switch them all off. It works in the middle of a run, hides everything that belongs to the system, and is remembered for your next visit. Everything starts switched on.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
 - **Made for phones too**: on a small screen the page becomes tabs along the bottom (Now, Charts, Budget, People, Change) with **Run** always in reach. The headline numbers stay in sight above the sliders, and speed, model, reset and download are under **Settings**.
 
@@ -32,6 +32,7 @@ For everyone:
   - Voting is agent-based: each household judges the government on its own job and real income, on unemployment, inflation and growth, and on how close each side's policies are to its own views (richer households lean towards lower taxes, the unemployed towards more support). The **Public mood** chart and **Approval** tile show the polls, and the story panel explains who governs, what they're doing and why.
 - **Change policy live**: income and corporate tax, a tax-free allowance, a wealth tax on larger savings, government spending, the inflation target and how hard the central bank reacts (or switch off the Taylor rule and set the rate yourself), a minimum wage, bank capital requirements, loan spreads and how much households may borrow.
 - **Public services**: healthcare, education, police and courts, transport and roads, social care, and defence. Each has its own budget slider, and together they make up government spending (move that slider to scale them all). The table under Government finances shows what each costs in total and per person, the jobs it supports, how good it is and what that does to the economy. Each party divides the money its own way.
+- **Schools, colleges and universities**: young people leave school with skill that depends on talent and on the education budget, then start work or study for two or three more years. Set the student grant and fees, watch the **Education** and **What studying pays** charts, or zoom in on someone and send them to university yourself.
 - **Police the shadow economy**: high taxes push work off the books and high tariffs bring in smugglers. One slider sets how strictly inspectors check. The **Shadow economy** chart shows the result and the tax lost, and zooming in on a firm or household shows who is paid off the books.
 - **Support households**: a state pension, child benefit, housing benefit, sickness benefit, unemployment benefit and a basic income, each with its own slider. The **Benefits** chart shows what they cost and the **Poverty** chart who they help.
 - **Let the population grow, shrink or age**: older people die and children grow up to join the workforce. **Children per couple** sets how many are born: about 2 keeps the population steady, fewer makes the country smaller and older. The **Population** and **Births and deaths** charts show where it is heading.
@@ -68,12 +69,12 @@ One step is one month:
 - **Housing benefit.** About 35% rent, more often those on low pay, at a quarter of the average wage plus 15% per child. Rent goes to the people who own the firms. The benefit covers half the rent up to half the average wage and tapers to nothing at the average wage, for people with less than six months' average pay saved.
 - **Sickness benefit.** About 2% of workers are off sick at any time, for four months on average. Default: 50% of usual pay.
 
-Poverty is the share of people in households with less than 60% of the median income, after tax and rent, counting each child as 0.3 of an adult. Unemployment counts only people below the pension age. Rent is a transfer and isn't part of GDP here. Income tax starts at 35%, which roughly pays for these benefits and makes up for undeclared work.
+Poverty is the share of people in households with less than 60% of the median income, after tax and rent, counting each child as 0.3 of an adult. Unemployment counts only people below the pension age. Rent is a transfer and isn't part of GDP here. Income tax starts at 36%, which roughly pays for these benefits and makes up for undeclared work.
 
 ### Births and deaths
 
 - **Births.** `childrenPerCouple` (2 by default) is spread over ages 22 to 42. A household is one adult, so each has half as many on average.
-- **Growing up.** At 18 a child becomes a household of its own, with no savings or shares and random skill, and looks for a job.
+- **Growing up.** At 18 a child becomes a household of its own, with no savings or shares, and looks for a job or goes on studying (see Schools and skill).
 - **Deaths.** The yearly chance of dying is about 1.5% at 67 and doubles every six years. Savings pay off debts, then savings and shares are split between grown-up children. Someone without any leaves them to a younger relative, picked at random. Children still at home move in with another family, which inherits if there are no grown-up children.
 - **Size.** Firms, government spending, trade and union budgets all follow the number of people. The number of firms stays the same, so they get bigger or smaller. A country never falls below a fifth of its starting size: from there on, a young heir replaces anyone who dies.
 - **Switched off**, a 20-year-old heir takes the place of anyone who dies and the number of households never changes.
@@ -85,13 +86,22 @@ Poverty is the share of people in households with less than 60% of the median in
 | Service | Usual budget | Time to adjust | Effect of the level |
 | --- | --- | --- | --- |
 | Healthcare | 7% | 12 months | chance of falling ill × level^-0.8 |
-| Education | 5% | 60 months | every firm's productivity × level^0.08 |
+| Education | 5% | 60 months | how much people learn (see below); with schools and universities off, every firm's productivity × level^0.08 |
 | Police and courts | 2% | 9 months | effective tax and customs checks × level^0.5 |
 | Transport and roads | 2.5% | 30 months | every firm's productivity × level^0.05 |
 | Social care | 3.5% | 6 months | pensioners and families pay for the care that is missing |
 | Defence | 2% | 12 months | none, beyond the jobs its spending supports |
 
 "Time to adjust" is how long a level takes to cover about two thirds of the way. At the usual budgets every level is 1 and the economy runs exactly as it would with one lump sum. The strengths are illustrative. Care costs a pensioner 10% of the average wage a month and a child 4%; whatever part the state doesn't cover comes out of what the household has to live on and counts in the poverty figures.
+
+### Schools and skill
+
+`schooling.ts` decides how people get their skill:
+
+- **School.** Everyone goes. A school-leaver's skill is 0.905 × talent^0.7 × level^0.15, where talent varies from person to person and level is the quality of education under Public services.
+- **College or university.** New adults with more talent are keener to go on, and so is everyone when unemployment is above 5%. A family has to cover fees and living costs (35% of the average wage) beyond the grant from its savings and a tenth of the parent's income; the further it falls short, the less likely they go. College takes two years and multiplies skill by 1.12, university three years and 1.3 (both × level^0.1).
+- **Students** don't work or count as unemployed. By default they get a grant of 25% of the average wage and pay fees of 10%, with help from a parent. If nobody can pay, they leave early with part of the skill.
+- At the default settings about 30% of working-age people have a degree, 22% a college qualification, and 2 to 3% of adults are studying. Average skill is the same as with the system off. Because only young people study, a change in the education budget takes decades to reach the whole workforce.
 
 ### The shadow economy
 
@@ -127,7 +137,7 @@ npm run build      # static site in dist/
 
 Code layout:
 
-- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `finances.ts` the government's income, spending and balance; `stats.ts` Gini and Lorenz; `systems.ts` the parts of the model that can be switched off, and how to add one; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, births, deaths, children, renting and illness; `shadow.ts` undeclared work, smuggling and inspections; `politics.ts` voters, elections and the two parties; `countries.ts` the countries a world starts with and what users can add; `world.ts` trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
+- `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `finances.ts` the government's income, spending and balance; `stats.ts` Gini and Lorenz; `systems.ts` the parts of the model that can be switched off, and how to add one; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, births, deaths, children, renting and illness; `schooling.ts` schools, colleges, universities and skill; `shadow.ts` undeclared work, smuggling and inspections; `politics.ts` voters, elections and the two parties; `countries.ts` the countries a world starts with and what users can add; `world.ts` trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
 - `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page; `financesView.ts` the government's books. `phone.ts` the phone layout: put `data-tab="now|charts|budget|people|change"` on any new part of the page so it lands on a tab.
 - `tests/`: Vitest suites.
 

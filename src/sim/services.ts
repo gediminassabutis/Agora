@@ -2,7 +2,8 @@ import type { Household } from "./agents.ts";
 import type { PolicyConfig } from "./config.ts";
 import type { Economy } from "./economy.ts";
 import { isRetired } from "./people.ts";
-import type { Systems } from "./systems.ts";
+import { schoolFactor } from "./schooling.ts";
+import { isRunning, type Systems } from "./systems.ts";
 
 /**
  * Public services: what government spending is spent on, and what the country
@@ -51,7 +52,7 @@ export const serviceDefs: ServiceDef[] = [
     id: "education",
     name: "Education",
     pays: "Schools, colleges and training.",
-    help: "Better education lets every worker make more. It is slow: most of the effect of a change takes five years or longer, long after the bill arrives.",
+    help: "Decides how much people learn at school, college and university, and so how much they make once they work. It is the slowest service of all: most workers left school long ago, so a change takes decades to show in full, long after the bill arrives.",
     usual: 0.05,
     lag: 60,
   },
@@ -118,7 +119,7 @@ const CHILD_CARE = 0.04;
 
 /** Chance of falling ill compared with normal. */
 export const illnessFactor = (l: ServiceNumbers) => Math.pow(l.healthcare, -HEALTH_EFFECT);
-/** Output per worker compared with normal, from education and from transport. */
+/** Output per worker compared with normal, from education (while schools and universities are switched off) and from transport. */
 export const educationFactor = (l: ServiceNumbers) => Math.pow(l.education, EDUCATION_EFFECT);
 export const transportFactor = (l: ServiceNumbers) => Math.pow(l.transport, TRANSPORT_EFFECT);
 /** How much inspectors get done compared with normal. */
@@ -154,7 +155,14 @@ export class PublicServices {
   }
 
   private productivity(): number {
-    return educationFactor(this.level) * transportFactor(this.level);
+    // With schools and universities on, education works through what people learn there instead.
+    const education = isRunning(this.economy.systems, "schooling") ? 1 : educationFactor(this.level);
+    return education * transportFactor(this.level);
+  }
+
+  /** Education has started or stopped working through schools: carry on from today's productivity without a jump. */
+  schoolingChanged(): void {
+    this.built = this.productivity();
   }
 
   /** Levels drift towards what the budgets pay for. Returns how much that changes every firm's productivity (1 = not at all). */
@@ -216,7 +224,9 @@ export function serviceEffect(id: ServiceId, level: ServiceNumbers, systems: Sys
     case "healthcare":
       return by(illnessFactor(level), "more people fall ill", "fewer people fall ill");
     case "education":
-      return by(educationFactor(level), "more made per worker", "less made per worker");
+      return isRunning(systems, "schooling")
+        ? by(schoolFactor(level.education), "more skill for school-leavers", "less skill for school-leavers")
+        : by(educationFactor(level), "more made per worker", "less made per worker");
     case "transport":
       return by(transportFactor(level), "more made per worker", "less made per worker");
     case "policing":

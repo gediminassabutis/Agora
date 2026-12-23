@@ -12,6 +12,9 @@ export interface Borrower {
   loan: number;
 }
 
+export type StudyPlace = "college" | "university";
+export type EducationLevel = "school" | StudyPlace;
+
 export interface Household extends Borrower {
   id: number;
   cash: number;
@@ -33,7 +36,7 @@ export interface Household extends Borrower {
   lastSupplier: number | null;
   /** Multiplies how much this household wants to spend (1 = normal). Set from the inspector. */
   spendingFactor: number;
-  /** If false the household won't look for or accept a job (e.g. retired or studying). */
+  /** If false the household won't look for or accept a job (e.g. living off savings). */
   seeksWork: boolean;
   /** Loan principal repaid this month. */
   debtPayment: number;
@@ -57,6 +60,12 @@ export interface Household extends Borrower {
   undeclared: boolean;
   /** The household they grew up in, if they were born during the run. */
   parent: number | null;
+  /** Highest education completed. */
+  education: EducationLevel;
+  /** Where they are studying now, instead of working. */
+  studying: StudyPlace | null;
+  /** Months left of that course. */
+  studyMonths: number;
 }
 
 export interface Firm extends Borrower {
@@ -123,16 +132,16 @@ export interface Bank {
   age: number;
 }
 
-export type BenefitKind = "unemployment" | "basicIncome" | "pension" | "child" | "housing" | "sickness";
+export type BenefitKind = "unemployment" | "basicIncome" | "pension" | "child" | "housing" | "sickness" | "student";
 
 export function noBenefits(): Record<BenefitKind, number> {
-  return { unemployment: 0, basicIncome: 0, pension: 0, child: 0, housing: 0, sickness: 0 };
+  return { unemployment: 0, basicIncome: 0, pension: 0, child: 0, housing: 0, sickness: 0, student: 0 };
 }
 
-export type TaxKind = "income" | "corporate" | "wealth" | "tariff" | "fine";
+export type TaxKind = "income" | "corporate" | "wealth" | "tariff" | "fine" | "studyFee";
 
 export function noTaxes(): Record<TaxKind, number> {
-  return { income: 0, corporate: 0, wealth: 0, tariff: 0, fine: 0 };
+  return { income: 0, corporate: 0, wealth: 0, tariff: 0, fine: 0, studyFee: 0 };
 }
 
 export interface Government {

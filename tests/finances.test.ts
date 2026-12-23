@@ -34,8 +34,8 @@ describe("the government's books", () => {
     w.createUnion({ name: "Test Union", members: [0, 1, 2], currency: false, budget: true });
     run(12);
     const all = governmentAccounts(w.home.history, 18);
-    expect(all.income.map((l) => l.item.id)).toEqual(["incomeTax", "corporateTax", "wealthTax", "tariffs", "fines", "levies"]);
-    expect(all.spending.map((l) => l.item.id)).toEqual(expect.arrayContaining([...serviceIds, "inspectors", "pensions", "unemployment", "children", "housing", "sickness", "basicIncome", "interest", "gifts"]));
+    expect(all.income.map((l) => l.item.id)).toEqual(["incomeTax", "corporateTax", "wealthTax", "studyFees", "tariffs", "fines", "levies"]);
+    expect(all.spending.map((l) => l.item.id)).toEqual(expect.arrayContaining([...serviceIds, "inspectors", "pensions", "unemployment", "children", "housing", "sickness", "studentGrants", "basicIncome", "interest", "gifts"]));
     expect(w.countries.some(({ economy }) => sum(economy, (s) => s.unionPayments) > 0)).toBe(true);
     w.setSystems(allSystems(false));
     run(12);

@@ -67,7 +67,7 @@ describe("benefits", () => {
 
   it("cost nothing when switched off", () => {
     const e = economy(2);
-    e.setPolicy({ pension: 0, childBenefit: 0, housingBenefit: 0, sicknessBenefit: 0, benefitReplacement: 0 });
+    e.setPolicy({ pension: 0, childBenefit: 0, housingBenefit: 0, sicknessBenefit: 0, studentGrant: 0, benefitReplacement: 0 });
     e.step();
     expect(e.government.benefits).toBe(0);
   });
@@ -98,7 +98,7 @@ describe("benefits", () => {
 
   it("housing benefit only goes to tenants with little saved", () => {
     const e = economy(4);
-    e.setPolicy({ pension: 0, childBenefit: 0, sicknessBenefit: 0, benefitReplacement: 0 });
+    e.setPolicy({ pension: 0, childBenefit: 0, sicknessBenefit: 0, studentGrant: 0, benefitReplacement: 0 });
     const cap = 6 * e.history.at(-1)!.avgWage;
     const rich = new Set(e.households.filter((h) => h.cash > 1.5 * cap).map((h) => h.id));
     e.step();

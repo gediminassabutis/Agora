@@ -1,11 +1,13 @@
 import {
   type BenefitKind,
   type CentralBank,
+  type EducationLevel,
   type Firm,
   type Government,
   type Household,
   noBenefits,
   noTaxes,
+  type StudyPlace,
   type TaxKind,
 } from "./agents.ts";
 import { Banking } from "./banking.ts";
@@ -13,10 +15,11 @@ import { type GovernmentMode, type PolicyConfig, type SimConfig, type Structural
 import { ADULT_AGE, birthRateFor, CHILD_LEAVES, FIRST_CHILD_AGE, inWorkforce, isRetired, LAST_CHILD_AGE, liveOneMonth, MAX_CHILDREN, needs, randomAge, randomChildren, randomRenter, usualSickShare, WITHOUT_LIFE_STAGES } from "./people.ts";
 import { type PartyId, Politics } from "./politics.ts";
 import { Rng } from "./rng.ts";
+import { Schooling, studies } from "./schooling.ts";
 import { PublicServices, serviceDefs, type ServiceId } from "./services.ts";
 import { ShadowEconomy } from "./shadow.ts";
 import { gini, mean, median, topShare } from "./stats.ts";
-import { systemDefs, type Systems } from "./systems.ts";
+import { incomeTaxSaved, systemDefs, type Systems } from "./systems.ts";
 
 /** What the government spent on each public service this month, and how good each is (1 = usual). */
 type ServiceSnapshot = Record<`${ServiceId}Spending` | `${ServiceId}Level`, number>;
@@ -111,6 +114,19 @@ export interface MacroSnapshot extends ServiceSnapshot {
   /** Births and deaths this month. */
   births: number;
   deaths: number;
+  studentGrants: number;
+  /** Fees students paid this month. */
+  studyFees: number;
+  /** Adults at college or university. */
+  students: number;
+  /** Share of working-age adults whose highest qualification is from college, and from university. */
+  collegeShare: number;
+  universityShare: number;
+  /** Average pay of those at work by education, compared with people who went to work straight from school (1 = the same). */
+  collegePay: number;
+  universityPay: number;
+  /** Average skill of people of working age who aren't studying. */
+  averageSkill: number;
   /** Share of adults past the pension age. */
   retiredShare: number;
   /** Share of people in work who are off sick. */
@@ -234,6 +250,8 @@ export class Economy {
   readonly shadow: ShadowEconomy;
   /** What government spending goes on, and what the country gets for it. */
   readonly services: PublicServices;
+  /** Schools, colleges and universities: who studies and what they learn. */
+  readonly schooling: Schooling;
 
   history: MacroSnapshot[] = [];
   events: EventLogEntry[] = [];
@@ -274,6 +292,7 @@ export class Economy {
     this.centralBank = { rate: this.policy.neutralRate + this.policy.inflationTarget };
 
     this.banking = new Banking(this, 0.1 * this.structural.firms * this.structural.initialFirmCash * 2);
+    this.schooling = new Schooling(this, this.structural.seed);
     this.createAgents();
     this.services = new PublicServices(this);
     this.shadow = new ShadowEconomy(this, this.structural.seed, this.structural.households);
@@ -322,6 +341,7 @@ export class Economy {
         parent: null,
       });
       h.renter = randomRenter(h.skill, s, this.lifeRng);
+      this.schooling.settle(h);
     }
     for (const h of this.households) h.ownership /= ownershipTotal;
 
@@ -367,6 +387,9 @@ export class Economy {
       rent: 0,
       benefits: 0,
       undeclared: false,
+      education: "school",
+      studying: null,
+      studyMonths: 0,
       ...start,
     };
     this.households.push(h);
@@ -557,8 +580,9 @@ export class Economy {
       for (const h of unpaid) this.fire(f, h);
     }
 
-    // 4. Benefits, then rent.
+    // 4. Benefits, a month of study, then rent.
     this.payBenefits(avgWagePrev);
+    this.schooling.study(avgWagePrev);
     this.payRents(avgWagePrev);
 
     // 5. Interest on savings, loans and government debt; households repay their loans.
@@ -630,13 +654,14 @@ export class Economy {
     this.startAdultLife(h, avgWage, this.populationRng);
   }
 
-  /** Every new adult starts here, whether they grew up or took over from someone who died: their skill, home and first job search. */
+  /** Every new adult starts here, whether they grew up or took over from someone who died: their skill, home, and first job search or place to study. */
   private startAdultLife(h: Household, avgWage: number, r: Rng): void {
     const s = this.structural;
     h.skill = r.lognormal(1, s.skillSigma);
     h.renter = randomRenter(h.skill, s, r);
-    h.wage = 0.8 * avgWage * h.skill;
     h.expectedIncome = 0.6 * avgWage;
+    this.schooling.leaveSchool(h, avgWage);
+    h.wage = 0.8 * avgWage * h.skill;
   }
 
   /** The savings of someone who died pay off what they owe. The bank loses the rest. */
@@ -713,6 +738,7 @@ export class Economy {
     const s = this.structural;
     for (const h of this.households) {
       if (isRetired(h, s)) this.payBenefit(h, "pension", p.pension * avgWage);
+      else if (h.studying !== null) this.payBenefit(h, "student", p.studentGrant * avgWage);
       else if (h.employer === null) {
         this.payBenefit(h, "unemployment", p.benefitReplacement * avgWage);
         h.monthsUnemployed++;
@@ -1057,7 +1083,7 @@ export class Economy {
   private potentialOutput(): number {
     const s = this.structural;
     let skill = 0;
-    for (const h of this.households) if (!isRetired(h, s)) skill += h.skill;
+    for (const h of this.households) if (!isRetired(h, s) && h.studying === null) skill += h.skill;
     return this.trendProductivity * skill * (1 - this.policy.naturalUnemployment) * (1 - usualSickShare(s));
   }
 
@@ -1261,6 +1287,15 @@ export class Economy {
     if (changes.length > 0) this.log(`Household #${h.id}: ${changes.join(", ")}.`);
   }
 
+  /** Send someone of working age to college or university, whatever their talent or savings. They leave their job for it. */
+  sendToStudy(id: number, place: StudyPlace): void {
+    const h = this.householdById(id);
+    if (!h || !this.schooling.on || isRetired(h, this.structural) || h.studying !== null) return;
+    if (h.employer !== null) this.fire(this.firms[h.employer], h);
+    this.schooling.enrol(h, place, this.history[this.history.length - 1].avgWage);
+    this.log(`Household #${h.id} goes to ${studies[place].name} for ${studies[place].months / 12} years.`);
+  }
+
   /** The household leaves its job (it keeps looking for a new one unless job search is off). */
   quitJob(id: number): void {
     const h = this.householdById(id);
@@ -1400,7 +1435,9 @@ export class Economy {
 
   /** Switch whole parts of the model on or off, from this month on. */
   setSystems(update: Partial<Systems>): void {
-    for (const { id, name, off, incomeTax } of systemDefs) {
+    const studied = this.schooling.on;
+    const saved = incomeTaxSaved(this.systems);
+    for (const { id, name, off } of systemDefs) {
       const on = update[id];
       if (on === undefined || on === this.systems[id]) continue;
       this.systems[id] = on;
@@ -1408,8 +1445,13 @@ export class Economy {
       if (id === "shadow" && !on) this.shadow.stop();
       if (id === "lifeStages") this.setLifeStages(on);
       if (id === "services" && on) this.services.start();
-      if (incomeTax) this.policy.incomeTax = Math.min(0.6, Math.max(0, this.policy.incomeTax + (on ? incomeTax : -incomeTax)));
       this.log(on ? `${name} switched on.` : `${name} switched off. ${off}`);
+    }
+    const change = saved - incomeTaxSaved(this.systems);
+    if (change !== 0) this.policy.incomeTax = Math.min(0.6, Math.max(0, this.policy.incomeTax + change));
+    if (this.schooling.on !== studied) {
+      if (studied) this.schooling.stop(this.history[this.history.length - 1].avgWage || this.structural.initialWage);
+      this.services.schoolingChanged();
     }
   }
 
@@ -1483,7 +1525,8 @@ export class Economy {
     const workingAge = hh.filter((x) => !isRetired(x, s));
     const employed = workingAge.filter((x) => x.employer !== null);
     const atWork = employed.filter((x) => !x.sick);
-    const unemployment = 1 - employed.length / Math.max(1, workingAge.length);
+    const workforce = workingAge.filter((x) => x.studying === null);
+    const unemployment = 1 - employed.length / Math.max(1, workforce.length);
     const avgWage = month === 0 ? s.initialWage * mean(hh.map((x) => x.skill)) : atWork.length > 0 ? wagesPaid / atWork.length : 0;
 
     const h = this.history;
@@ -1546,6 +1589,10 @@ export class Economy {
       childBenefits: gov.benefitsByKind.child,
       housingBenefits: gov.benefitsByKind.housing,
       sicknessBenefits: gov.benefitsByKind.sickness,
+      studentGrants: gov.benefitsByKind.student,
+      studyFees: gov.taxesByKind.studyFee,
+      students: workingAge.length - workforce.length,
+      ...educationNumbers(workingAge, atWork, workforce),
       ...this.povertyRates(month === 0),
       adults: hh.length,
       children: hh.reduce((a, x) => a + x.children.length, 0),
@@ -1609,4 +1656,19 @@ export class Economy {
       pensionerPoverty: poor.pensioners / Math.max(1, all.pensioners),
     };
   }
+}
+
+/** How educated people of working age are, and what it does for the pay of those at work. */
+function educationNumbers(workingAge: Household[], atWork: Household[], workforce: Household[]) {
+  const share = (level: EducationLevel) => workingAge.filter((h) => h.education === level).length / Math.max(1, workingAge.length);
+  const pay = (level: EducationLevel) => mean(atWork.filter((h) => h.education === level).map((h) => h.wage));
+  const base = pay("school");
+  const compared = (level: EducationLevel) => (base > 0 ? pay(level) / base : 1);
+  return {
+    collegeShare: share("college"),
+    universityShare: share("university"),
+    collegePay: compared("college"),
+    universityPay: compared("university"),
+    averageSkill: mean(workforce.map((h) => h.skill)),
+  };
 }

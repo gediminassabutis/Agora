@@ -15,7 +15,7 @@
  * 6. On the dashboard, mark what belongs to it: `data-system="<id>"` in the
  *    HTML, or `system: "<id>"` on a slider, chart, tile or scenario.
  */
-export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "population" | "services" | "shadow";
+export type SystemId = "countries" | "politics" | "banks" | "householdLoans" | "lifeStages" | "population" | "schooling" | "services" | "shadow";
 
 export type Systems = Record<SystemId, boolean>;
 
@@ -61,7 +61,7 @@ export const systemDefs: SystemDef[] = [
     id: "lifeStages",
     name: "Life stages",
     summary: "Age, children, rent and illness, and the benefits for them",
-    off: "Nobody ages, raises children, rents or falls ill, and everyone can work. Without pensions and family benefits to pay for, income tax is 14 points lower.",
+    off: "Nobody ages, raises children, rents or falls ill, and everyone can work. It switches off births and deaths, schools and universities too. Without pensions, family benefits and students to pay for, income tax is 15 points lower.",
     incomeTax: 0.14,
   },
   {
@@ -70,6 +70,14 @@ export const systemDefs: SystemDef[] = [
     summary: "The population grows or shrinks",
     off: "The number of households never changes: when someone dies, a 20-year-old heir takes their place, and children who grow up aren't counted.",
     requires: "lifeStages",
+  },
+  {
+    id: "schooling",
+    name: "Schools and universities",
+    summary: "People study to gain skill",
+    off: "Nobody studies: new adults start work straight away, with skill that comes down to luck. Without grants and with everyone at work, income tax is 1 point lower.",
+    requires: "lifeStages",
+    incomeTax: 0.01,
   },
   {
     id: "services",
@@ -99,7 +107,7 @@ export function isRunning(systems: Systems, id: SystemId): boolean {
 
 /** How much lower income tax is than with everything on, because some systems it pays for are off. */
 export function incomeTaxSaved(systems: Systems): number {
-  return systemDefs.reduce((a, d) => a + (systems[d.id] ? 0 : (d.incomeTax ?? 0)), 0);
+  return systemDefs.reduce((a, d) => a + (isRunning(systems, d.id) ? 0 : (d.incomeTax ?? 0)), 0);
 }
 
 /** An income tax set with everything on, adjusted to the systems that are on. */

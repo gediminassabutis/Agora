@@ -38,6 +38,8 @@ export interface Platform {
   childBenefit: number;
   housingBenefit: number;
   sicknessBenefit: number;
+  studentGrant: number;
+  studyFee: number;
   importTariff: number;
   enforcement: number;
 }
@@ -65,7 +67,7 @@ export const parties: Record<PartyId, Party> = {
     pitch:
       "Higher taxes on profits and the well-off, more public spending, better benefits, a minimum wage and a tax-free allowance for low earners.",
     platform: {
-      incomeTax: 0.39,
+      incomeTax: 0.4,
       corporateTax: 0.24,
       govSpendingShare: 0.25,
       benefitReplacement: 0.58,
@@ -77,6 +79,8 @@ export const parties: Record<PartyId, Party> = {
       childBenefit: 0.07,
       housingBenefit: 0.65,
       sicknessBenefit: 0.6,
+      studentGrant: 0.35,
+      studyFee: 0,
       importTariff: 0.04,
       enforcement: 0.6,
     },
@@ -90,7 +94,7 @@ export const parties: Record<PartyId, Party> = {
     leaning: "right",
     pitch: "Lower taxes on pay and profits, a smaller state, leaner benefits and no minimum wage, so firms keep more and hire.",
     platform: {
-      incomeTax: 0.3,
+      incomeTax: 0.31,
       corporateTax: 0.12,
       govSpendingShare: 0.17,
       benefitReplacement: 0.35,
@@ -102,6 +106,8 @@ export const parties: Record<PartyId, Party> = {
       childBenefit: 0.03,
       housingBenefit: 0.35,
       sicknessBenefit: 0.4,
+      studentGrant: 0.2,
+      studyFee: 0.15,
       importTariff: 0.01,
       enforcement: 0.4,
     },
@@ -153,7 +159,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  */
 export function policyPosition(p: Platform): number {
   const left = [
-    clamp(((p.incomeTax - 0.35) / 0.1 + (p.corporateTax - 0.2) / 0.1) / 2, -1, 1),
+    clamp(((p.incomeTax - 0.36) / 0.1 + (p.corporateTax - 0.2) / 0.1) / 2, -1, 1),
     clamp((p.govSpendingShare - 0.22) / 0.06, -1, 1),
     clamp(generosity(p), -1, 1),
     clamp(p.minimumWagePct / 0.6, -1, 1),
@@ -188,6 +194,8 @@ export function platformOf(p: PolicyConfig, avgWageOffer: number, systems: Syste
     childBenefit: p.childBenefit,
     housingBenefit: p.housingBenefit,
     sicknessBenefit: p.sicknessBenefit,
+    studentGrant: p.studentGrant,
+    studyFee: p.studyFee,
     importTariff: p.importTariff,
     enforcement: p.enforcement,
   };
@@ -516,6 +524,8 @@ export class Politics {
       childBenefit: clamp(move(p.childBenefit, t.childBenefit), 0, 0.5),
       housingBenefit: clamp(move(p.housingBenefit, t.housingBenefit), 0, 1),
       sicknessBenefit: clamp(move(p.sicknessBenefit, t.sicknessBenefit), 0, 1),
+      studentGrant: clamp(move(p.studentGrant, t.studentGrant), 0, 0.6),
+      studyFee: clamp(move(p.studyFee, t.studyFee), 0, 0.5),
       importTariff: clamp(move(p.importTariff, t.importTariff), 0, 1),
       enforcement: clamp(move(p.enforcement, t.enforcement), 0, 1),
     });

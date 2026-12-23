@@ -44,8 +44,9 @@ describe("switching systems", () => {
 
   it("does nothing when nothing changes", () => {
     const e = run(alone(1), 3);
+    const before = [...e.events];
     e.setSystems(allSystems(true));
-    expect(e.events).toEqual([]);
+    expect(e.events).toEqual(before);
   });
 
   it("runs a stable economy with everything switched off", () => {
@@ -146,7 +147,7 @@ describe("life stages off", () => {
     const tax = e.policy.incomeTax;
     const ages = e.households.map((h) => h.age);
     e.setSystems({ lifeStages: false });
-    expect(e.policy.incomeTax).toBeCloseTo(tax - 0.14, 9);
+    expect(e.policy.incomeTax).toBeCloseTo(tax - 0.15, 9);
     run(e, 24);
     const s = e.history[e.history.length - 1];
     expect([s.retiredShare, s.sickShare, s.pensions, s.childBenefits, s.housingBenefits, s.sicknessBenefits]).toEqual([0, 0, 0, 0, 0, 0]);

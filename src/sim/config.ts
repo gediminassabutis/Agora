@@ -166,6 +166,10 @@ export interface PolicyConfig extends ServiceNumbers {
   housingBenefit: number;
   /** Paid to workers too ill to work, as a share of their usual pay. */
   sicknessBenefit: number;
+  /** Monthly payment to college and university students, as a share of the average wage. */
+  studentGrant: number;
+  /** What they pay each month to study, as a share of the average wage. */
+  studyFee: number;
   /** Tax on goods bought from other countries, on top of their price (0 = none). */
   importTariff: number;
   /** How strictly tax and customs inspectors enforce the rules (0 = not at all, 1 = as strictly as possible). */
@@ -252,7 +256,7 @@ export const defaultStructural: StructuralConfig = {
 };
 
 export const defaultPolicy: PolicyConfig = {
-  incomeTax: 0.35,
+  incomeTax: 0.36,
   corporateTax: 0.2,
   benefitReplacement: 0.5,
   govSpendingShare: 0.22,
@@ -278,6 +282,8 @@ export const defaultPolicy: PolicyConfig = {
   childBenefit: 0.05,
   housingBenefit: 0.5,
   sicknessBenefit: 0.5,
+  studentGrant: 0.25,
+  studyFee: 0.1,
   importTariff: 0,
   enforcement: 0.5,
   government: "you",

@@ -4,9 +4,10 @@
  * while the economy runs. Every change goes through an `Economy` method, so
  * it is logged in the timeline and the books stay balanced.
  */
-import type { Firm, Household } from "../sim/agents.ts";
+import type { Firm, Household, StudyPlace } from "../sim/agents.ts";
 import type { Economy, Obituary } from "../sim/economy.ts";
 import { isRetired } from "../sim/people.ts";
+import { educationNames, studies } from "../sim/schooling.ts";
 import { LineChart } from "./chart.ts";
 import { isPhone } from "./phone.ts";
 import { tipIcon } from "./tips.ts";
@@ -42,10 +43,11 @@ const FIRM_HELP = {
 
 const HH_HELP = {
   skill: "How productive this person is at work. Pay is the firm's wage offer times skill, so doubling skill doubles their wage, and their employer produces more.",
+  study: "Send them to college for two years or university for three, whatever their talent or savings. They leave their job, get the student grant and pay fees, and come back with more skill. If the fees can't be paid they leave early.",
   spending: "How much of their income and savings this household spends, compared with a normal household. 0% means they save everything; 200% means they spend twice the usual amount.",
-  work: "Untick to have this person stop working (think going back to study). They leave their job, don't look for another, and live on benefits and savings.",
+  work: "Untick to have this person stop working (think living off savings). They leave their job, don't look for another, and live on benefits and savings.",
   age: "People stop working at 67 and live on the state pension, their savings and any shares they own. The older they get, the more likely they are to die. Their savings and shares then go to their children, or to a younger relative.",
-  children: "Children under 18 at home. They bring in child benefit, but the household spends a little more and pays more rent for a bigger home. At 18 they move out and look for work.",
+  children: "Children under 18 at home. They bring in child benefit, but the household spends a little more and pays more rent for a bigger home. At 18 they move out, to work or to study.",
   renter: "Tenants pay rent every month. Those on low incomes with little saved get housing benefit, if there is any.",
   forgive: "Their bank writes off everything this household owes and takes the loss.",
   cash: "Give this household money from the government, or take some away as a one-off tax.",
@@ -436,6 +438,7 @@ export class Inspector {
         <span class="toggle"><label><input type="checkbox" data-renter /> Rents their home</label>${tipIcon(HH_HELP.renter, "Rents their home")}</span>
         </div>
         <span class="toggle"><label><input type="checkbox" data-work /> Wants to work</label>${tipIcon(HH_HELP.work, "Wants to work")}</span>
+        <div class="insp-row" data-system="schooling"><button type="button" data-study="college">Send to college</button><button type="button" data-study="university">Send to university</button>${tipIcon(HH_HELP.study, "Send to study")}</div>
         <div class="insp-row"><button type="button" data-quit>Quit their job</button></div>
         ${this.moneyBlock(HH_HELP.cash)}
         <div class="insp-row"><button type="button" data-forgive>Forgive their bank debt</button>${tipIcon(HH_HELP.forgive, "Forgive debt")}</div>
@@ -478,6 +481,12 @@ export class Inspector {
       econ().editHousehold(id, { seeksWork: work.checked });
       this.hooks.changed();
     });
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-study]").forEach((b) =>
+      b.addEventListener("click", () => {
+        econ().sendToStudy(id, b.dataset.study as StudyPlace);
+        this.hooks.changed();
+      }),
+    );
     this.panel.querySelector("[data-quit]")!.addEventListener("click", () => {
       econ().quitJob(id);
       this.hooks.changed();
@@ -499,6 +508,8 @@ export class Inspector {
     const retired = isRetired(h, e.structural);
     const status = retired
       ? `Retired, living on a pension, savings and any income from shares.`
+      : h.studying
+      ? `Studying at ${studies[h.studying].name}, with <b>${h.studyMonths}</b> month${h.studyMonths === 1 ? "" : "s"} to go.`
       : employer && h.sick
       ? `Off sick from ${firmLink(employer)}, which keeps the job open but doesn't pay them.`
       : employer
@@ -521,9 +532,10 @@ export class Inspector {
     const shop = h.lastSupplier !== null && e.firms[h.lastSupplier] ? ` Usually shops at ${firmLink(e.firms[h.lastSupplier])}.` : "";
     this.panel.querySelector("[data-summary]")!.innerHTML = `${family}${status}${poor}${cushion}${debt}${shop}`;
     const rows: Array<[string, string]> = [
-      ["Status", retired ? "Retired" : employer ? (h.sick ? "Off sick" : "Employed") : h.seeksWork ? "Unemployed" : "Not working"],
+      ["Status", retired ? "Retired" : h.studying ? "Studying" : employer ? (h.sick ? "Off sick" : "Employed") : h.seeksWork ? "Unemployed" : "Not working"],
       ...(life ? ([["Age", String(Math.floor(h.age / 12))], ["Children", String(h.children.length)]] as Array<[string, string]>) : []),
       ["Skill", h.skill.toFixed(2)],
+      ...(e.schooling.on ? ([["Education", educationNames[h.education]]] as Array<[string, string]>) : []),
       ["Monthly wage", employer && !h.sick ? num(h.wage) : "–"],
       ["Benefits", num(h.benefits)],
       ...(life ? ([["Rent", h.renter ? num(h.rent) : "owns home"]] as Array<[string, string]>) : []),
@@ -555,6 +567,9 @@ export class Inspector {
     this.setOutput("children", String(h.children.length));
     this.setValue(this.panel.querySelector<HTMLInputElement>("[data-renter]")!, h.renter);
     this.setValue(this.panel.querySelector<HTMLInputElement>("[data-work]")!, h.seeksWork);
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-study]").forEach((b) => {
+      b.disabled = retired || h.studying !== null || h.education === "university" || h.education === b.dataset.study;
+    });
     this.panel.querySelector<HTMLButtonElement>("[data-quit]")!.disabled = employer === null;
     this.panel.querySelector<HTMLButtonElement>("[data-forgive]")!.disabled = h.loan <= 0;
   }
