@@ -44,8 +44,9 @@ describe("switching systems", () => {
 
   it("does nothing when nothing changes", () => {
     const e = run(alone(1), 3);
+    const before = [...e.events];
     e.setSystems(allSystems(true));
-    expect(e.events).toEqual([]);
+    expect(e.events).toEqual(before);
   });
 
   it("runs a stable economy with everything switched off", () => {

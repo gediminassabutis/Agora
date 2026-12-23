@@ -1,5 +1,5 @@
 import "./styles.css";
-import { bankEquity } from "../sim/agents.ts";
+import { bankEquity, type Household } from "../sim/agents.ts";
 import { countryDefs, countryIdeas, countryLimits, type CountrySpec, MAX_COUNTRIES } from "../sim/countries.ts";
 import { type GovernmentMode, type ModelMode, modelModes, type PolicyConfig } from "../sim/config.ts";
 import type { Economy, MacroSnapshot, ShockKind } from "../sim/economy.ts";
@@ -151,6 +151,9 @@ const benefits: SliderDef[] = [
 const trade: SliderDef[] = [
   { key: "importTariff", label: "Import tariff", min: 0, max: 0.5, step: 0.01, format: noneOr(pct0), help: "Tax on goods bought from other countries.", govControlled: true },
 ];
+const population: SliderDef[] = [
+  { key: "childrenPerCouple", label: "Children per couple", min: 1, max: 3, step: 0.1, format: (v) => v.toFixed(1), help: "Over a lifetime. About 2 keeps the population steady.", system: "population" },
+];
 const monetary: SliderDef[] = [
   { key: "inflationTarget", label: "Inflation target", min: 0, max: 0.08, step: 0.005, format: pct1, help: "What the central bank aims for.", ruleOnly: true },
   { key: "taylorInflationWeight", label: "Reaction to inflation", min: 0.5, max: 3, step: 0.1, format: (v) => v.toFixed(1), help: "Above 1 means real rates rise when inflation rises (the Taylor principle).", ruleOnly: true },
@@ -246,7 +249,7 @@ function syncSliders(defs: SliderDef[]): void {
 function syncSlidersFromPolicy(): void {
   // A governing party moves the minimum wage with average pay, so read it back as a share.
   if (economy.partyGoverns) minimumWagePct = minimumWageShare(economy);
-  syncSliders([...fiscal, ...services, ...schooling, ...benefits, ...trade, ...monetary, ...markets]);
+  syncSliders([...fiscal, ...services, ...schooling, ...benefits, ...population, ...trade, ...monetary, ...markets]);
   const taylor = $<HTMLInputElement>("taylor");
   taylor.checked = economy.policy.taylorRule;
   updateRuleVisibility();
@@ -426,6 +429,29 @@ const macroDefs: MacroChartDef[] = [
     ],
   },
   {
+    title: "Population",
+    system: "population",
+    subtitle: "How many people there are, by stage of life.",
+    format: (v) => Math.round(v).toLocaleString("en-GB"),
+    includeZero: true,
+    series: [
+      { label: "Working age", color: "--series-1", get: (s) => s.adults * (1 - s.retiredShare) },
+      { label: "Children", color: "--series-2", get: (s) => s.children },
+      { label: "Pensioners", color: "--series-3", get: (s) => s.adults * s.retiredShare },
+    ],
+  },
+  {
+    title: "Births and deaths",
+    system: "population",
+    subtitle: "Per year (3-year average).",
+    format: (v) => Math.round(v).toLocaleString("en-GB"),
+    includeZero: true,
+    series: [
+      { label: "Births", color: "--series-2", get: (s) => s.births * 12, smooth: 36 },
+      { label: "Deaths", color: "--series-1", get: (s) => s.deaths * 12, smooth: 36 },
+    ],
+  },
+  {
     title: "Shadow economy",
     system: "shadow",
     subtitle: "Undeclared work, smuggled goods and the tax they cost (3-month average).",
@@ -530,6 +556,7 @@ function renderKpis(): void {
   const gdpNow = avg("realGdp", n - 12, n);
   const gdpPrev = n >= 24 ? avg("realGdp", n - 24, n - 12) : NaN;
   const growth = gdpNow / gdpPrev - 1;
+  const total = (k: "births" | "deaths") => h.slice(-12).reduce((a, x) => a + x[k], 0);
   const tiles: Array<{ label: string; value: string; note: string; system?: SystemId }> = [
     { label: "GDP growth", value: Number.isFinite(growth) ? pct(growth) : "–", note: "last 12 months vs. the 12 before" },
     { label: "Inflation", value: pct(s.inflation), note: `target ${pct(economy.policy.inflationTarget)}` },
@@ -539,6 +566,7 @@ function renderKpis(): void {
     { label: "Trade balance", value: pct(avg("tradeBalance", n - 12, n)), note: "exports − imports, share of GDP", system: "countries" },
     { label: "Wealth Gini", value: s.wealthGini.toFixed(2), note: `top 10% own ${pct(s.top10WealthShare, 0)}` },
     { label: "Poverty", value: pct(avg("poverty", n - 3, n)), note: `children ${pct(avg("childPoverty", n - 3, n), 0)}, pensioners ${pct(avg("pensionerPoverty", n - 3, n), 0)}`, system: "lifeStages" },
+    { label: "Population", value: (s.adults + s.children).toLocaleString("en-GB"), note: `${total("births")} born, ${total("deaths")} died in 12 months`, system: "population" },
     { label: "Students", value: num(s.students), note: `${pct(s.universityShare, 0)} of working-age people have a degree`, system: "schooling" },
     { label: "Undeclared work", value: pct(avg("undeclaredShare", n - 3, n)), note: `tax dodged ${pct(avg("taxGap", n - 12, n))} of GDP`, system: "shadow" },
     { label: "Approval", value: pct(s.approval, 0), note: approvalNote(), system: "politics" },
@@ -683,7 +711,7 @@ function visibleHistory(): MacroSnapshot[] {
 
 function renderMacro(): void {
   const h = visibleHistory();
-  const on = (system?: SystemId) => !system || economy.systems[system];
+  const on = (system?: SystemId) => !system || isRunning(economy.systems, system);
   for (const { def, chart } of macroCharts) {
     if (!on(def.system)) continue;
     const series: Series[] = def.series.filter((sd) => on(sd.system)).map((sd) => ({
@@ -731,7 +759,7 @@ function renderMicro(): void {
     `<thead><tr><th>Household</th><th data-system="lifeStages">Age</th><th data-system="lifeStages">Children</th><th>Skill</th><th data-system="schooling">Education</th><th>Status</th><th>Monthly wage</th><th>Benefits</th><th data-system="lifeStages">Rent</th><th>Income<span data-system="lifeStages"> after rent</span></th><th>Spending</th><th>Savings</th><th data-system="householdLoans">Debt</th><th>Owns</th></tr></thead><tbody>` +
     shownHouseholds()
       .map((id) => {
-        const x = economy.households[id];
+        const x = economy.household(id);
         const status =
           isRetired(x, economy.structural)
             ? `<span class="badge">Retired</span>`
@@ -781,8 +809,14 @@ function renderBanks(): void {
 
 /** The sample, plus the household being inspected so it stays in view. */
 function shownHouseholds(): number[] {
+  // Someone still alive takes the row of anyone who has died.
+  sampleHouseholds = sampleHouseholds.filter((id) => economy.householdById(id));
+  while (sampleHouseholds.length < Math.min(6, economy.households.length)) {
+    const { id } = randomHousehold();
+    if (!sampleHouseholds.includes(id)) sampleHouseholds.push(id);
+  }
   const sel = inspector.current;
-  if (sel?.kind === "household" && !sampleHouseholds.includes(sel.id)) return [sel.id, ...sampleHouseholds.slice(0, 5)];
+  if (sel?.kind === "household" && economy.householdById(sel.id) && !sampleHouseholds.includes(sel.id)) return [sel.id, ...sampleHouseholds.slice(0, 5)];
   return sampleHouseholds;
 }
 
@@ -1313,7 +1347,7 @@ function buildSystems(): void {
   $("systems").innerHTML = systemDefs
     .map(
       (d) =>
-        `<div class="system"><label><input type="checkbox" role="switch" data-switch="${d.id}" /><span><b>${d.name}</b><small>${d.summary}</small></span></label>${tipIcon(`When off: ${d.off}`, d.name)}</div>`,
+        `<div class="system"><label><input type="checkbox" role="switch" data-switch="${d.id}" /><span><b>${d.name}</b><small>${d.summary}${d.requires ? `. Needs ${systemDefs.find((x) => x.id === d.requires)!.name.toLowerCase()}` : ""}</small></span></label>${tipIcon(`When off: ${d.off}`, d.name)}</div>`,
     )
     .join("");
   $("systems").addEventListener("change", (ev) => {
@@ -1329,9 +1363,11 @@ function buildSystems(): void {
 /** Make the page match which parts of the model are on. */
 function syncSystems(): void {
   const { systems } = world;
-  for (const { id } of systemDefs) {
+  for (const { id, requires } of systemDefs) {
     document.body.classList.toggle(`off-${id}`, !isRunning(systems, id));
-    document.querySelector<HTMLInputElement>(`[data-switch="${id}"]`)!.checked = systems[id];
+    const box = document.querySelector<HTMLInputElement>(`[data-switch="${id}"]`)!;
+    box.checked = isRunning(systems, id);
+    box.disabled = requires !== undefined && !systems[requires];
   }
   buildScenarios();
   buildPartyCards();
@@ -1471,6 +1507,10 @@ function openTour(): void {
   );
 }
 
+function randomHousehold(): Household {
+  return economy.households[Math.floor(Math.random() * economy.households.length)];
+}
+
 function pickHouseholds(): void {
   const ids = economy.households.map((h) => h.id);
   sampleHouseholds = [];
@@ -1554,8 +1594,9 @@ function wireZoom(): void {
     const n = Math.floor(Number($<HTMLInputElement>("zoom-id").value));
     const note = $("zoom-note");
     if (kind === "household") {
-      if (!(n >= 0 && n < economy.households.length)) {
-        note.textContent = `Households are numbered 0 to ${economy.households.length - 1}.`;
+      // Someone who has died can still be looked up, to see who inherited.
+      if (!economy.householdById(n) && !economy.obituaries.has(n)) {
+        note.textContent = `There is no household #${n}. The newest is #${economy.households[economy.households.length - 1].id}.`;
         return;
       }
       inspector.open({ kind: "household", id: n });
@@ -1572,7 +1613,7 @@ function wireZoom(): void {
   });
   $("zoom-random").addEventListener("click", () => {
     const kind = $<HTMLSelectElement>("zoom-kind").value;
-    if (kind === "household") inspector.open({ kind: "household", id: Math.floor(Math.random() * economy.households.length) });
+    if (kind === "household") inspector.open({ kind: "household", id: randomHousehold().id });
     else inspector.open({ kind: "firm", generation: economy.firms[Math.floor(Math.random() * economy.firms.length)].generation });
     render();
   });
@@ -1589,6 +1630,7 @@ function boot(): void {
   buildSliders($("services"), services);
   buildSliders($("schooling"), schooling);
   buildSliders($("benefits"), benefits);
+  buildSliders($("population"), population);
   buildSliders($("trade"), trade);
   buildSliders($("monetary"), monetary);
   buildSliders($("markets"), markets);

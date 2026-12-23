@@ -1,6 +1,7 @@
 import type { Economy, MacroSnapshot } from "./economy.ts";
 import { parties } from "./politics.ts";
 import { serviceDefs, serviceEffect } from "./services.ts";
+import { isRunning } from "./systems.ts";
 
 /**
  * Turns the numbers into a short plain-English account of what just happened
@@ -270,6 +271,22 @@ export function tellStory(e: Economy): Story {
       `Poverty ${poorer > 0 ? "rose" : "fell"} from ${pct(before.poverty, 0)} to ${pct(after.poverty, 0)} of people.` +
         (by * Math.sign(poorer) > 0.05 ? ` The change was biggest among ${who}.` : ""),
     );
+  }
+
+  // ---- population
+  if (isRunning(e.systems, "population")) {
+    const span = h.filter((s) => s.month > from && s.month <= now);
+    const [first, last] = [span[0], span[span.length - 1]];
+    const people = (s: MacroSnapshot) => s.adults + s.children;
+    const grown = people(last) / people(first) - 1;
+    if (Math.abs(grown) > 0.015) {
+      const total = (k: "births" | "deaths") => span.reduce((a, s) => a + s[k], 0);
+      const older = last.retiredShare - first.retiredShare;
+      sentences.push(
+        `The population ${grown > 0 ? "grew" : "shrank"} by ${pct(Math.abs(grown))} to ${people(last).toLocaleString("en-GB")}: ${total("births")} people were born and ${total("deaths")} died.` +
+          (older > 0.02 ? ` It is also getting older: ${pct(last.retiredShare, 0)} of adults are now retired, so fewer workers pay for more pensions.` : ""),
+      );
+    }
   }
 
   // ---- public services

@@ -5,7 +5,7 @@
  * it is logged in the timeline and the books stay balanced.
  */
 import type { Firm, Household, StudyPlace } from "../sim/agents.ts";
-import type { Economy } from "../sim/economy.ts";
+import type { Economy, Obituary } from "../sim/economy.ts";
 import { isRetired } from "../sim/people.ts";
 import { educationNames, studies } from "../sim/schooling.ts";
 import { LineChart } from "./chart.ts";
@@ -46,8 +46,8 @@ const HH_HELP = {
   study: "Send them to college for two years or university for three, whatever their talent or savings. They leave their job, get the student grant and pay fees, and come back with more skill. If the fees can't be paid they leave early.",
   spending: "How much of their income and savings this household spends, compared with a normal household. 0% means they save everything; 200% means they spend twice the usual amount.",
   work: "Untick to have this person stop working (think living off savings). They leave their job, don't look for another, and live on benefits and savings.",
-  age: "People stop working at 67 and live on the state pension, their savings and any shares they own. When someone dies, a 20-year-old heir takes over the household.",
-  children: "Children under 18 at home. They bring in child benefit, but the household spends a little more and pays more rent for a bigger home.",
+  age: "People stop working at 67 and live on the state pension, their savings and any shares they own. The older they get, the more likely they are to die. Their savings and shares then go to their children, or to a younger relative.",
+  children: "Children under 18 at home. They bring in child benefit, but the household spends a little more and pays more rent for a bigger home. At 18 they move out, to work or to study.",
   renter: "Tenants pay rent every month. Those on low incomes with little saved get housing benefit, if there is any.",
   forgive: "Their bank writes off everything this household owes and takes the loss.",
   cash: "Give this household money from the government, or take some away as a one-off tax.",
@@ -120,7 +120,7 @@ export class Inspector {
       if (!f) return;
       this.trace.push({ month: e.month, a: f.price, b: market, c: f.workers.length });
     } else {
-      const h = e.households[sel.id];
+      const h = e.householdById(sel.id);
       if (!h) return;
       this.trace.push({ month: e.month, a: h.cash, b: h.income, c: h.consumption });
     }
@@ -144,8 +144,16 @@ export class Inspector {
       if (this.built !== "firm") this.buildFirm(f);
       this.fillFirm(f);
     } else {
-      const h = e.households[sel.id];
-      if (!h) return this.close();
+      const h = e.householdById(sel.id);
+      if (!h) {
+        const o = e.obituaries.get(sel.id);
+        if (!o) return this.close();
+        if (this.built !== "gone") {
+          this.buildDied(sel.id, o);
+          this.drawCharts();
+        }
+        return;
+      }
       if (this.built !== "household") this.buildHousehold(h);
       this.fillHousehold(h);
     }
@@ -342,7 +350,7 @@ export class Inspector {
     const rows: Array<[string, string]> = [
       ["Age", `${Math.floor(f.age / 12)}y ${f.age % 12}m`],
       ["Workers", String(f.workers.length)],
-      ...(e.systems.shadow ? [["Off the books", `${f.workers.filter((id) => e.households[id].undeclared).length} of ${f.workers.length}${e.shadow.monthsCareful(f) > 0 ? " (caught recently)" : ""}`] as [string, string]] : []),
+      ...(e.systems.shadow ? [["Off the books", `${f.workers.filter((id) => e.household(id).undeclared).length} of ${f.workers.length}${e.shadow.monthsCareful(f) > 0 ? " (caught recently)" : ""}`] as [string, string]] : []),
       ["Price", f.price.toFixed(2)],
       ["Markup", pct(f.markup, 0)],
       ["Wage offer", num(f.wageOffer)],
@@ -391,6 +399,27 @@ export class Inspector {
     } else this.charts = [];
   }
 
+  private buildDied(id: number, o: Obituary): void {
+    const e = this.hooks.economy();
+    // Heirs may have died since.
+    const heirs = o.heirs.map((x) => (e.householdById(x) || e.obituaries.has(x) ? `<button type="button" class="link" data-goto-heir="${x}">household #${x}</button>` : `household #${x}`));
+    const names = heirs.length > 1 ? `${heirs.slice(0, -1).join(", ")} and ${heirs[heirs.length - 1]}` : heirs[0];
+    this.panel.innerHTML = `${this.header(`Household #${id}`, "This person has died.")}
+      <div class="insp-summary">They died in ${this.hooks.shortMonth(o.month)}, aged ${o.age}. What was left of their savings after paying their debts, and any shares they owned, went to ${names}.</div>
+      ${this.trace.length > 1 ? this.chartBlock("insp-chart-a", "Savings (until they died)") + this.chartBlock("insp-chart-b", "Income and spending (until they died)") : ""}`;
+    this.built = "gone";
+    this.wire();
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-goto-heir]").forEach((b) =>
+      b.addEventListener("click", () => this.open({ kind: "household", id: Number(b.dataset.gotoHeir) })),
+    );
+    if (this.trace.length > 1) {
+      this.makeCharts([
+        { id: "insp-chart-a", format: this.hooks.num, includeZero: true },
+        { id: "insp-chart-b", format: this.hooks.num, includeZero: true },
+      ]);
+    } else this.charts = [];
+  }
+
   private buildHousehold(h: Household): void {
     const id = h.id;
     this.panel.innerHTML = `${this.header(`Household #${id}`, this.hooks.economy().systems.lifeStages ? "One adult and any children: works, looks for work or is retired, and spends and saves." : "One person: works (or looks for work), earns, spends and saves.")}
@@ -404,7 +433,7 @@ export class Inspector {
         ${this.slider("skill", "Skill", HH_HELP.skill, 0.2, 4, 0.05)}
         ${this.slider("spending", "Spending", HH_HELP.spending, 0, 2, 0.05)}
         <div class="insp-group" data-system="lifeStages">
-        ${this.slider("age", "Age", HH_HELP.age, 20, 95, 1)}
+        ${this.slider("age", "Age", HH_HELP.age, 18, 95, 1)}
         ${this.slider("children", "Children", HH_HELP.children, 0, 4, 1)}
         <span class="toggle"><label><input type="checkbox" data-renter /> Rents their home</label>${tipIcon(HH_HELP.renter, "Rents their home")}</span>
         </div>

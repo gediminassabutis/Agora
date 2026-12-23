@@ -56,7 +56,7 @@ describe("undeclared work", () => {
   it("leaves the worker better off and the government worse off", () => {
     const e = make(2, { incomeTax: 0.3 });
     const f = e.firms.find((x) => x.workers.length > 0)!;
-    const h = e.households[f.workers[0]];
+    const h = e.household(f.workers[0]);
     f.cash = 1e6;
     // Now and then the pair rethinks; try again until this month's pay went the way asked for.
     const pay = (undeclared: boolean) => {
@@ -84,7 +84,7 @@ describe("undeclared work", () => {
     }
     expect(caught).not.toBeNull();
     e.step();
-    expect(caught!.workers.some((id) => e.households[id].undeclared)).toBe(false);
+    expect(caught!.workers.some((id) => e.household(id).undeclared)).toBe(false);
   });
 
   it("nobody works off the books without a job", () => {

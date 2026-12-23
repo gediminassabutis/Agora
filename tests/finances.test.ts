@@ -34,8 +34,8 @@ describe("the government's books", () => {
     w.createUnion({ name: "Test Union", members: [0, 1, 2], currency: false, budget: true });
     run(12);
     const all = governmentAccounts(w.home.history, 18);
-    expect(all.income.map((l) => l.item.id)).toEqual(["incomeTax", "corporateTax", "wealthTax", "tariffs", "fines", "levies"]);
-    expect(all.spending.map((l) => l.item.id)).toEqual(expect.arrayContaining([...serviceIds, "inspectors", "pensions", "unemployment", "children", "housing", "sickness", "basicIncome", "interest", "gifts"]));
+    expect(all.income.map((l) => l.item.id)).toEqual(["incomeTax", "corporateTax", "wealthTax", "studyFees", "tariffs", "fines", "levies"]);
+    expect(all.spending.map((l) => l.item.id)).toEqual(expect.arrayContaining([...serviceIds, "inspectors", "pensions", "unemployment", "children", "housing", "sickness", "studentGrants", "basicIncome", "interest", "gifts"]));
     expect(w.countries.some(({ economy }) => sum(economy, (s) => s.unionPayments) > 0)).toBe(true);
     w.setSystems(allSystems(false));
     run(12);
@@ -49,7 +49,8 @@ describe("the government's books", () => {
       // Wipe out a bank by forgiving most of what it is owed.
       for (const f of e.firms) if (f.bank === 0) e.forgiveLoan(f.generation);
       const b = e.banking.banks[0];
-      e.pay(b, e.households[0], b.cash + b.firmLoans + b.householdLoans + 1000, true);
+      // Too big a hole for a month's profit to fill.
+      e.pay(b, e.households[0], b.cash + b.firmLoans + b.householdLoans + 50000, true);
       e.step();
       expect(sum(e, (s) => s.bankRescues)).toBeGreaterThan(0);
       expectExplained(e);

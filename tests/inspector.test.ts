@@ -8,7 +8,7 @@ function small(seed = 3, burnInMonths = 24): Economy {
 
 const labourOf = (e: Economy, gen: number) => {
   const f = e.firmByGeneration(gen)!;
-  return f.workers.reduce((a, id) => a + e.households[id].skill, 0);
+  return f.workers.reduce((a, id) => a + e.household(id).skill, 0);
 };
 
 describe("inspector edits", () => {
