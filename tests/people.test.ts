@@ -20,8 +20,8 @@ function after(policy: Partial<PolicyConfig>, key: keyof MacroSnapshot): number 
 }
 
 describe("life", () => {
-  it("keeps the mix of ages steady, the books balanced and jobs consistent over 40 years", () => {
-    const e = economy(6);
+  it("with births and deaths off, keeps the number and mix of people steady, the books balanced and jobs consistent over 40 years", () => {
+    const e = new Economy(defaultConfig({ structural: { ...modelModes.realistic, seed: 6 }, systems: { population: false } }));
     const people = e.households.length;
     for (let i = 0; i < 480; i++) {
       const s = e.step();
@@ -36,8 +36,8 @@ describe("life", () => {
       for (const c of h.children) expect(c).toBeLessThan(18 * 12);
     }
     for (const f of e.firms) {
-      for (const id of f.workers) expect(e.households[id].employer).toBe(f.id);
-      expect(f.labour).toBeCloseTo(f.workers.reduce((a, id) => a + e.households[id].skill, 0), 6);
+      for (const id of f.workers) expect(e.household(id).employer).toBe(f.id);
+      expect(f.labour).toBeCloseTo(f.workers.reduce((a, id) => a + e.household(id).skill, 0), 6);
     }
   });
 
@@ -80,7 +80,7 @@ describe("benefits", () => {
       for (const f of e.firms) {
         // Skip firms short of cash: staff they couldn't pay have already walked out.
         if (f.wageBill < 0.999 * f.wageOffer * (f.output / f.productivity)) continue;
-        const atWork = f.workers.map((id) => e.households[id]).filter((h) => !h.sick);
+        const atWork = f.workers.map((id) => e.household(id)).filter((h) => !h.sick);
         expect(f.output).toBeCloseTo(atWork.reduce((a, h) => a + h.skill, 0) * f.productivity, 3);
       }
       for (const h of e.households) {

@@ -40,8 +40,8 @@ describe("accounting", () => {
   it("keeps employment records consistent between households and firms", () => {
     const e = run(120);
     for (const f of e.firms) {
-      for (const id of f.workers) expect(e.households[id].employer).toBe(f.id);
-      const labour = f.workers.reduce((a, id) => a + e.households[id].skill, 0);
+      for (const id of f.workers) expect(e.household(id).employer).toBe(f.id);
+      const labour = f.workers.reduce((a, id) => a + e.household(id).skill, 0);
       expect(f.labour).toBeCloseTo(labour, 6);
     }
     const employed = e.households.filter((h) => h.employer !== null).length;

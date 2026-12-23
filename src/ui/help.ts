@@ -56,8 +56,10 @@ export const sliderHelp: Record<string, string> = {
 
 /** The choices when adding a country. */
 export const addCountryHelp = {
+  childrenPerCouple:
+    "How many children a couple has over a lifetime. At about 2, births make up for deaths. With fewer, the population slowly shrinks and pensioners become a bigger share of it. With more, it grows. Be patient: a baby born today starts work in 18 years, so try the +1 year button.",
   households:
-    "How many households live there. Arcadia has 1,000. A bigger country buys and sells more, so its booms and slumps matter more to its neighbours.",
+    "How many households live there. Arcadia starts with about 1,000. A bigger country buys and sells more, so its booms and slumps matter more to its neighbours.",
   productivity:
     "How much each worker makes at the start, compared with Arcadia. 50% is a poor country with low pay, 150% a rich one with high pay.",
   progress:
@@ -113,6 +115,7 @@ export const kpiHelp: Record<string, string> = {
   "GDP growth":
     "GDP is the total amount of goods the economy makes. Growth compares the last year with the year before: positive means the economy is getting bigger.",
   Inflation: "How much prices have gone up over the past year. A little (around 2%) is normal; a lot means your money buys less.",
+  Population: "Everyone living here, children included, and how many were born and died over the last 12 months.",
   Unemployment: "The share of people of working age who don't have a job. Pensioners don't count, and neither does being off sick.",
   "Policy rate":
     "The interest rate set by the central bank. It feeds into every loan and savings account: higher rates cool the economy, lower rates heat it up.",
@@ -155,5 +158,9 @@ export const chartHelp: Record<string, string> = {
   "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
   "Shadow economy":
     "What goes on out of the tax office's sight. Blue is work paid off the books: worker and firm split the tax they save. Orange is the share of foreign goods smuggled in to dodge the tariff, so it stays at zero without one. Green is the tax the government misses out on. Real statistics can only guess at all three.",
+  Population:
+    "People of working age make everything the country produces and pay most of the tax. Children join them at 18, and leave them for retirement at 67. When pensioners grow faster than workers, pensions take up more of what the country makes.",
+  "Births and deaths":
+    "When the births line is above the deaths line the population grows, and below it the population shrinks. Most people die at an advanced age, so deaths follow how many older people there are.",
   "Bank lending": "What firms (blue) and households (orange) owe the banks. Borrowing lifts spending today, but has to be repaid out of tomorrow's income, so lending booms often come before a crash.",
 };

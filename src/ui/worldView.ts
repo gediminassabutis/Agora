@@ -24,7 +24,7 @@ interface CompareDef {
   title: string;
   subtitle: string;
   help: string;
-  get: (s: Snap, households: number) => number;
+  get: (s: Snap) => number;
   /** Months of moving average. */
   smooth: number;
   format: (v: number) => string;
@@ -40,7 +40,7 @@ const compareDefs: CompareDef[] = [
     title: "Output per person",
     subtitle: "Goods made per household each month (12-month average).",
     help: "How much each country makes for every household. It is the simplest way to compare how rich countries are when they differ in size.",
-    get: (s, n) => s.realGdp / n,
+    get: (s) => s.realGdp / s.adults,
     smooth: 12,
     format: (v) => v.toFixed(0),
     includeZero: true,
@@ -202,7 +202,7 @@ export class WorldView {
         w.countries.map((country) => {
           const { def: c, economy } = country;
           // Average over the kept pre-start months too, so the first year isn't jumpy.
-          const all = movingAverage(economy.history.map((s) => def.get(s, c.households)), def.smooth);
+          const all = movingAverage(economy.history.map((s) => def.get(s)), def.smooth);
           return { label: c.name, color: countryColor(country), values: all.filter((_, k) => economy.history[k].month >= 0) };
         }),
       );
@@ -290,7 +290,7 @@ export class WorldView {
       const g = growth(c);
       return `<tr class="clickable" data-country="${i}" tabindex="0" title="Open ${c.def.name}">
         <td><span class="country-dot" style="--c: var(${countryColor(c)})"></span><b>${c.def.name}</b></td>
-        <td data-system="politics">${partyChip(inc)}</td><td>${w.unionOf(i)?.name ?? "–"}</td><td>${c.def.households.toLocaleString("en-GB")}</td><td>${(recent(c, "realGdp") / c.def.households).toFixed(0)}</td>
+        <td data-system="politics">${partyChip(inc)}</td><td>${w.unionOf(i)?.name ?? "–"}</td><td>${e.households.length.toLocaleString("en-GB")}</td><td>${(recent(c, "realGdp") / recent(c, "adults")).toFixed(0)}</td>
         <td>${Number.isFinite(g) ? pct(g) : "–"}</td><td>${pct(recent(c, "inflation"))}</td><td>${pct(recent(c, "unemployment"))}</td>
         <td>${pct(recent(c, "policyRate"))}</td><td>${pct(recent(c, "debtToGdp"), 0)}</td><td>${pct(recent(c, "tradeBalance"))}</td>
         <td>${(e.currency * 100).toFixed(0)}</td><td>${pct(e.policy.importTariff, 0)}</td>

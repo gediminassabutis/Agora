@@ -49,7 +49,8 @@ describe("the government's books", () => {
       // Wipe out a bank by forgiving most of what it is owed.
       for (const f of e.firms) if (f.bank === 0) e.forgiveLoan(f.generation);
       const b = e.banking.banks[0];
-      e.pay(b, e.households[0], b.cash + b.firmLoans + b.householdLoans + 1000, true);
+      // Too big a hole for a month's profit to fill.
+      e.pay(b, e.households[0], b.cash + b.firmLoans + b.householdLoans + 50000, true);
       e.step();
       expect(sum(e, (s) => s.bankRescues)).toBeGreaterThan(0);
       expectExplained(e);
