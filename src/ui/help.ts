@@ -20,6 +20,10 @@ export const sliderHelp: Record<string, string> = {
     "Paid every month for each child under 18, whatever the parents earn. A child adds to what a household needs, so this mostly cuts child poverty.",
   housingBenefit:
     "How much of the rent the government covers for tenants on low incomes. The full share goes to those on up to half the average wage, shrinking to nothing at the average wage, and only to people with less than six months' average pay saved.",
+  studentGrant:
+    "What everyone at college or university gets each month, compared with an average pay packet. A bigger grant lets more people from families with little saved go on studying. It costs money now, and they are missing from work for two or three years; the extra skill arrives later and lasts a whole career.",
+  studyFee:
+    "What a student pays the government each month, compared with an average pay packet. Parents help if they can. Higher fees bring in a little money but put off families with little saved, and students who run out of money leave early.",
   sicknessBenefit:
     "What workers get while they are too ill to work, compared with their usual pay. Their employer keeps the job open but doesn't pay them. At None they live on savings until they recover.",
   inflationTarget:
@@ -113,7 +117,7 @@ export const kpiHelp: Record<string, string> = {
   "GDP growth":
     "GDP is the total amount of goods the economy makes. Growth compares the last year with the year before: positive means the economy is getting bigger.",
   Inflation: "How much prices have gone up over the past year. A little (around 2%) is normal; a lot means your money buys less.",
-  Unemployment: "The share of people of working age who don't have a job. Pensioners don't count, and neither does being off sick.",
+  Unemployment: "The share of people of working age who don't have a job. Pensioners and students don't count, and neither does being off sick.",
   "Policy rate":
     "The interest rate set by the central bank. It feeds into every loan and savings account: higher rates cool the economy, lower rates heat it up.",
   "Debt / GDP":
@@ -122,6 +126,8 @@ export const kpiHelp: Record<string, string> = {
     "What the country sells abroad minus what it buys, compared with everything it makes. Above zero is a surplus, below zero a deficit.",
   "Undeclared work":
     "The share of people at work who are paid off the books, so no tax is taken. It grows when taxes are high or inspections are rare. The tax dodged also counts tariffs dodged by smugglers.",
+  Students:
+    "People at college (two years) or university (three years). They don't work or count as unemployed.",
   Poverty:
     "The share of people, children included, in households living on less than 60% of the typical income. It counts what is left after tax and rent, and allows for children: each one adds 30% to what a household needs.",
   Approval:
@@ -152,6 +158,10 @@ export const chartHelp: Record<string, string> = {
     "What each group of benefits costs, compared with everything the economy makes. Pensions are steady, while unemployment benefit jumps in a slump.",
   Poverty:
     "Who is struggling. Try moving one benefit at a time: the pension mostly moves the pensioner line and child benefit the children line. Because poverty is measured against the typical income, it can fall in a slump if everyone gets poorer together.",
+  Education:
+    "It changes slowly, because only young people choose whether to study. Raise the student grant or cut fees and the green line moves within months, but it takes decades to change the blue and orange ones.",
+  "What studying pays":
+    "100% is the average pay of people who went to work straight from school. Part of the gap is what people learned, and part is that talented people are more likely to study in the first place.",
   "Public mood": "Blue is the share of people who back whoever governs: above the dashed 50% line they would win an election today. Orange is the share who prefer the Fairness Party to the Enterprise Party.",
   "Shadow economy":
     "What goes on out of the tax office's sight. Blue is work paid off the books: worker and firm split the tax they save. Orange is the share of foreign goods smuggled in to dodge the tariff, so it stays at zero without one. Green is the tax the government misses out on. Real statistics can only guess at all three.",

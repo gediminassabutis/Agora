@@ -86,10 +86,10 @@ describe("effects", () => {
     expect(outcome({ healthcare: 0.14 }, sick)).toBeLessThan(outcome({}, sick) * 0.8);
   });
 
-  it("education and transport make workers more productive", () => {
+  it("education (while nobody studies) and transport make workers more productive", () => {
     for (const [id, min] of [["education", 0.02], ["transport", 0.02]] as const) {
-      const e = economy(1);
-      const other = economy(1);
+      const e = economy(1, { schooling: false });
+      const other = economy(1, { schooling: false });
       e.setPolicy({ [id]: usualBudgets[id] * 2 });
       // Compare the services' own contribution: investment moves productivity too.
       const factor = (x: Economy) => Array.from({ length: 72 }, () => x.services.beginMonth()).reduce((a, m) => a * m, 1);

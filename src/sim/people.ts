@@ -40,9 +40,9 @@ export function isRetired(h: Household, s: StructuralConfig): boolean {
   return h.age >= s.pensionAge * 12;
 }
 
-/** Of working age and wanting a job (it may already have one, or be off sick). */
+/** Of working age, not studying and wanting a job (it may already have one, or be off sick). */
 export function inWorkforce(h: Household, s: StructuralConfig): boolean {
-  return h.seeksWork && !isRetired(h, s);
+  return h.seeksWork && h.studying === null && !isRetired(h, s);
 }
 
 /** Yearly chance of dying at `age` (years): tiny when young, about 1.5% at 67 and doubling every six years. */

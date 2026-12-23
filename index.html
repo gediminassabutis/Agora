@@ -129,6 +129,11 @@
           <p class="section-help">What government spending goes on. Each service has its own budget, shown as a share of what the economy can make. Services take months or years to respond.</p>
           <div id="services"></div>
         </section>
+        <section id="schooling-section" data-view="country" data-system="schooling">
+          <h2>College and university</h2>
+          <p class="section-help">Everyone goes to school. After that people start work, or study for two or three years to earn more later. How much they learn depends on the education budget<span data-system="services"> under Public services</span>.</p>
+          <div id="schooling"></div>
+        </section>
         <section id="benefits-section" data-view="country">
           <h2>Benefits for households</h2>
           <p class="section-help">Who the government supports, and how much. Taxes and borrowing pay for it.</p>
@@ -234,6 +239,7 @@
             <p>Each simulated month runs these steps in order. Nothing is solved top-down: GDP, inflation and unemployment are measured afterwards from what the agents did. This describes the model with everything under "What's included" switched on.</p>
             <ol>
               <li><b>Life.</b> Everyone gets a month older. Some have children, fall ill, recover or retire at 67. When someone dies, a 20-year-old takes their place and inherits what is left after debts.</li>
+              <li><b>Study.</b> New adults leave school with skill that depends on their talent and on how good schools are. Some go on to college or university, which adds more: the talented are keener, and more go when jobs are scarce, but families need savings to get through it. Students don't work; they get a grant and pay fees.</li>
               <li><b>Central bank</b> sets the policy rate with a Taylor rule: higher when inflation is above target, lower when unemployment is above its natural rate. It can't go below zero.</li>
               <li><b>Firms plan.</b> Each firm forecasts its sales from recent experience, decides how much labour it needs, adjusts its wage offer (more if it couldn't fill jobs, less if overstaffed, plus expected inflation and productivity growth) and borrows from a bank if it can't cover the wage bill.</li>
               <li><b>Labour market.</b> Firms lay off surplus workers. Unemployed households apply to a few firms and take the best offer above their reservation wage, which falls the longer they are out of work. Some employed workers also look for better pay.</li>

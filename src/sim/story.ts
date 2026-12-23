@@ -275,6 +275,9 @@ export function tellStory(e: Economy): Story {
   // ---- public services
   if (e.systems.services) sentences.push(...serviceSentences(before, after, e));
 
+  // ---- schools and universities
+  if (e.schooling.on) sentences.push(...schoolingSentences(before, after, e));
+
   // ---- the shadow economy
   if (e.systems.shadow) sentences.push(...shadowSentences(before, after, e));
 
@@ -388,6 +391,20 @@ function serviceSentences(a: Record<string, number>, b: Record<string, number>, 
     const effect = d.id === "defence" ? "That changes little besides the jobs it pays for" : `Compared with usual: ${serviceEffect(d.id, e.services.level, e.systems).replace(/^[A-Z]/, (c) => c.toLowerCase())}`;
     return `${d.name} got ${diff > 0 ? "better" : "worse"} with its budget: it is now at ${pct(now, 0)} of its usual level. ${effect}.`;
   });
+}
+
+/** College and university: more or fewer students, and what that means. */
+function schoolingSentences(a: Record<string, number>, b: Record<string, number>, e: Economy): string[] {
+  const now = b.students / b.adults;
+  const diff = now - a.students / a.adults;
+  if (Math.abs(diff) < 0.01) return [];
+  const { studentGrant, studyFee } = e.policy;
+  if (diff > 0) {
+    const why = studentGrant - studyFee > 0.2 ? " With this much help from the state, more families can afford it." : b.unemployment > e.policy.naturalUnemployment + 0.02 ? " Jobs are hard to find, so studying looks better." : "";
+    return [`More people are studying: ${pct(now)} of adults, up from ${pct(a.students / a.adults)}.${why} They are missing from work for now, but will bring more skill later.`];
+  }
+  const why = studentGrant - studyFee < 0.1 ? " Fees are high compared with the student grant, so fewer families can afford it." : "";
+  return [`Fewer people are studying: ${pct(now)} of adults, down from ${pct(a.students / a.adults)}.${why} More are at work now, but later there will be fewer skilled workers.`];
 }
 
 /** Undeclared work and smuggling: what changed, why, and what it costs the government. */
