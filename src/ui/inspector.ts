@@ -8,6 +8,7 @@ import type { Firm, Household } from "../sim/agents.ts";
 import type { Economy } from "../sim/economy.ts";
 import { isRetired } from "../sim/people.ts";
 import { LineChart } from "./chart.ts";
+import { isPhone } from "./phone.ts";
 import { tipIcon } from "./tips.ts";
 
 export type Selection = { kind: "household"; id: number } | { kind: "firm"; generation: number };
@@ -68,6 +69,11 @@ export class Inspector {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !this.panel.hidden && !document.querySelector(".tour-card:not([hidden])")) this.close();
     });
+    // On a phone the panel fills the screen, so the Back button should close it, not leave the page.
+    if (history.state?.zoom) history.replaceState(null, "");
+    window.addEventListener("popstate", () => {
+      if (this.selection && !history.state?.zoom) this.close();
+    });
   }
 
   get current(): Selection | null {
@@ -79,6 +85,8 @@ export class Inspector {
     this.trace = [];
     this.built = null;
     this.panel.hidden = false;
+    if (isPhone() && !history.state?.zoom) history.pushState({ zoom: true }, "");
+    this.panel.scrollTop = 0;
     document.body.classList.add("inspecting");
     this.record();
     this.update();
@@ -91,6 +99,7 @@ export class Inspector {
     this.panel.innerHTML = "";
     this.built = null;
     document.body.classList.remove("inspecting");
+    if (history.state?.zoom) history.back();
   }
 
   /** A fresh economy (reset, scenario or model switch): the old agent no longer exists. */

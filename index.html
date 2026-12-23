@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Agora: from households to GDP</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23257de0'/><path d='M6 24 L12 16 L18 20 L26 8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
   </head>
@@ -12,10 +12,14 @@
         <h1>Agora</h1>
         <p><span data-system="countries">Several countries that trade, each built</span><span data-system-off="countries">One country, built</span> from hundreds of households and firms, <span data-system="banks">five competing banks</span><span data-system-off="banks">a bank</span>, a government and a central bank. Every number below is added up from their individual decisions.</p>
       </div>
+      <button type="button" id="settings-btn" class="phone-only" aria-expanded="false" aria-controls="settings">Settings</button>
       <div class="transport">
+        <div class="transport-main">
         <button id="play" class="primary">▶ Run</button>
         <button id="step">+1 month</button>
         <button id="step-year">+1 year</button>
+        </div>
+        <div class="transport-more" id="settings">
         <label class="inline">Speed
           <select id="speed">
             <option value="1">1 month/tick</option>
@@ -42,6 +46,7 @@
         <button id="reset">Reset</button>
         <button id="download">Download data (CSV)</button>
         <button id="tour-btn">Tour</button>
+        </div>
         <span id="clock" class="clock">Year 0, month 0</span>
       </div>
     </header>
@@ -49,7 +54,11 @@
     <nav class="country-bar" id="country-bar" data-system="countries" aria-label="Choose the world or one country"></nav>
 
     <main class="layout">
-      <aside class="controls">
+      <aside class="controls" data-tab="change">
+        <div class="glance phone-only" data-view="country">
+          <div id="glance"></div>
+          <p id="glance-event" class="muted" role="status"></p>
+        </div>
         <section id="systems-section">
           <h2>What's included</h2>
           <p class="section-help">Too much at once? Switch off the parts you aren't looking at. It works straight away; press Reset to start a run without them from the beginning.</p>
@@ -163,17 +172,17 @@
 
       <div class="content" id="world-content" data-view="world"></div>
       <div class="content" id="country-content" data-view="country">
-        <section class="card story" id="story" aria-live="polite"></section>
-        <section class="kpis" id="kpis"></section>
+        <section class="card story" id="story" data-tab="now" aria-live="polite"></section>
+        <section class="kpis" id="kpis" data-tab="now"></section>
 
-        <h2 class="section-title">Macro: what the whole economy does</h2>
-        <section class="grid" id="macro-charts"></section>
+        <h2 class="section-title" data-tab="charts">Macro: what the whole economy does</h2>
+        <section class="grid" id="macro-charts" data-tab="charts"></section>
 
-        <h2 class="section-title">Government finances: what it holds, earns and spends</h2>
-        <section class="card finances" id="finances"></section>
+        <h2 class="section-title" data-tab="budget">Government finances: what it holds, earns and spends</h2>
+        <section class="card finances" id="finances" data-tab="budget"></section>
 
-        <h2 class="section-title">Micro: who is doing what</h2>
-        <section class="card zoom" id="zoom-section">
+        <h2 class="section-title" data-tab="people">Micro: who is doing what</h2>
+        <section class="card zoom" id="zoom-section" data-tab="people">
           <div>
             <h3>Zoom in on one firm or household</h3>
             <p class="muted">Click a row in the tables below or a dot in the firm chart, or look one up here. You can watch it month by month and change its settings while the economy runs.</p>
@@ -189,7 +198,7 @@
           </form>
           <p id="zoom-note" class="muted" aria-live="polite"></p>
         </section>
-        <section class="grid micro">
+        <section class="grid micro" data-tab="people">
           <figure class="card">
             <figcaption><h3>Household wealth</h3><p>How cash savings are spread across all households.</p></figcaption>
             <div class="plot"><canvas id="wealth-hist"></canvas></div>
@@ -199,7 +208,7 @@
             <div class="plot"><canvas id="lorenz"></canvas></div>
           </figure>
           <figure class="card">
-            <figcaption><h3>Firms: size vs. price</h3><p>Each dot is a firm. Hover for details, click to zoom in.</p></figcaption>
+            <figcaption><h3>Firms: size vs. price</h3><p>Each dot is a firm. Click or tap one to zoom in.</p></figcaption>
             <div class="plot"><canvas id="firm-scatter"></canvas></div>
           </figure>
           <figure class="card wide">
@@ -219,7 +228,7 @@
           </figure>
         </section>
 
-        <details class="card explainer">
+        <details class="card explainer" data-tab="now">
           <summary><h2>How the model works</h2></summary>
           <div class="explainer-body">
             <p>Each simulated month runs these steps in order. Nothing is solved top-down: GDP, inflation and unemployment are measured afterwards from what the agents did. This describes the model with everything under "What's included" switched on.</p>
@@ -241,6 +250,14 @@
         </details>
       </div>
     </main>
+
+    <nav class="tabs phone-only" id="tabs" aria-label="Parts of the page">
+      <button type="button" data-show="now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-4 4v-4H4z"/></svg>Now</button>
+      <button type="button" data-show="charts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15l4-5 3 3 5-7"/></svg>Charts</button>
+      <button type="button" data-show="budget" data-view="country"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5zM6 12v5M12 12v5M18 12v5M4 20h16"/></svg>Budget</button>
+      <button type="button" data-show="people" data-view="country"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3 2.7 3 5.5"/></svg>People</button>
+      <button type="button" data-show="change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Change</button>
+    </nav>
     <script type="module" src="/src/ui/main.ts"></script>
   </body>
 </html>

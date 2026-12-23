@@ -62,6 +62,37 @@ function setupCanvas(canvas: HTMLCanvasElement): { ctx: CanvasRenderingContext2D
   return { ctx, w, h };
 }
 
+/**
+ * Follow the mouse, or a finger: a tap or a sideways drag reads the chart, and
+ * the values stay up after the finger lifts, until the next tap elsewhere or scroll.
+ */
+function trackPointer(canvas: HTMLCanvasElement, move: (e: PointerEvent) => void, clear: () => void): void {
+  let shown = false;
+  const show = (e: PointerEvent) => {
+    shown = true;
+    move(e);
+  };
+  const hide = () => {
+    if (shown) clear();
+    shown = false;
+  };
+  const elsewhere = (e: Event) => {
+    // Charts in a closed panel are thrown away: stop listening for them.
+    if (!canvas.isConnected) {
+      document.removeEventListener("pointerdown", elsewhere);
+      window.removeEventListener("scroll", elsewhere, true);
+    } else if (e.type === "scroll" || e.target !== canvas) hide();
+  };
+  canvas.addEventListener("pointerdown", show);
+  canvas.addEventListener("pointermove", show);
+  canvas.addEventListener("pointercancel", hide);
+  canvas.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "touch") hide();
+  });
+  document.addEventListener("pointerdown", elsewhere);
+  window.addEventListener("scroll", elsewhere, { passive: true, capture: true });
+}
+
 const PAD = { left: 52, right: 12, top: 10, bottom: 22 };
 const END_LABEL_WIDTH = 58;
 
@@ -79,12 +110,15 @@ export class LineChart {
     this.tooltip = document.createElement("div");
     this.tooltip.className = "tooltip";
     canvas.parentElement!.appendChild(this.tooltip);
-    canvas.addEventListener("pointermove", (e) => this.onMove(e));
-    canvas.addEventListener("pointerleave", () => {
-      this.hoverIndex = null;
-      this.tooltip.style.display = "none";
-      this.draw();
-    });
+    trackPointer(
+      canvas,
+      (e) => this.onMove(e),
+      () => {
+        this.hoverIndex = null;
+        this.tooltip.style.display = "none";
+        this.draw();
+      },
+    );
   }
 
   setData(series: Series[]): void {
@@ -126,6 +160,7 @@ export class LineChart {
   }
 
   draw(): void {
+    if (this.canvas.clientWidth === 0) return; // on a tab that isn't showing
     const { ctx, w, h } = setupCanvas(this.canvas);
     const { min, max, n } = this.bounds();
     const ticks = niceTicks(min, max);
@@ -262,12 +297,15 @@ export class Histogram {
     this.tooltip = document.createElement("div");
     this.tooltip.className = "tooltip";
     canvas.parentElement!.appendChild(this.tooltip);
-    canvas.addEventListener("pointermove", (e) => this.onMove(e));
-    canvas.addEventListener("pointerleave", () => {
-      this.hover = null;
-      this.tooltip.style.display = "none";
-      this.draw();
-    });
+    trackPointer(
+      canvas,
+      (e) => this.onMove(e),
+      () => {
+        this.hover = null;
+        this.tooltip.style.display = "none";
+        this.draw();
+      },
+    );
   }
 
   setValues(values: number[], binCount = 24): void {
@@ -286,6 +324,7 @@ export class Histogram {
   }
 
   draw(): void {
+    if (this.canvas.clientWidth === 0) return; // on a tab that isn't showing
     const { ctx, w, h } = setupCanvas(this.canvas);
     if (this.bins.length === 0) return;
     const maxCount = Math.max(...this.bins.map((b) => b.count), 1);
@@ -365,12 +404,15 @@ export class Scatter {
     this.tooltip = document.createElement("div");
     this.tooltip.className = "tooltip";
     canvas.parentElement!.appendChild(this.tooltip);
-    canvas.addEventListener("pointermove", (e) => this.onMove(e));
-    canvas.addEventListener("pointerleave", () => {
-      this.hover = null;
-      this.tooltip.style.display = "none";
-      this.draw();
-    });
+    trackPointer(
+      canvas,
+      (e) => this.onMove(e),
+      () => {
+        this.hover = null;
+        this.tooltip.style.display = "none";
+        this.draw();
+      },
+    );
     canvas.addEventListener("click", (e) => {
       const i = this.nearest(e);
       if (i !== null && this.onSelect) this.onSelect(i);
@@ -383,7 +425,8 @@ export class Scatter {
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
     let best: number | null = null;
-    let bestD = 14 * 14;
+    // Fingers are less exact than a mouse.
+    let bestD = (e as PointerEvent).pointerType === "touch" ? 28 * 28 : 14 * 14;
     this.points.forEach((p, i) => {
       const d = (x(p.x) - mx) ** 2 + (y(p.y) - my) ** 2;
       if (d < bestD) {
@@ -412,6 +455,7 @@ export class Scatter {
   }
 
   draw(): void {
+    if (this.canvas.clientWidth === 0) return; // on a tab that isn't showing
     const { ctx, w, h } = setupCanvas(this.canvas);
     if (this.points.length === 0) return;
     const { xt, yt, x, y } = this.scales(w, h);

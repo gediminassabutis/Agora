@@ -14,6 +14,7 @@ New to economics? The dashboard is built to be picked up without any background:
 - **Realistic or Dramatic model**: a switch at the top. Realistic (the default) has people and firms adjust gradually and uses half-size shocks, so a recession costs a few points of unemployment and an energy crisis peaks near 10% inflation. Dramatic is the original tuning: fast, big reactions that make cause and effect obvious, but swings far larger than real economies.
 - **Switch whole systems on or off**: under "What's included", turn off other countries, politics, competing banks, household loans, life stages (age, children, rent and illness, with their benefits), public services or the shadow economy to study one thing at a time, or press **Just the basics** to switch them all off. It works in the middle of a run, hides everything that belongs to the system, and is remembered for your next visit. Everything starts switched on.
 - **Plain-English tooltips**: every slider, button, headline number and chart has a **?** that says what it means and what it does.
+- **Made for phones too**: on a small screen the page becomes tabs along the bottom (Now, Charts, Budget, People, Change) with **Run** always in reach. The headline numbers stay in sight above the sliders, and speed, model, reset and download are under **Settings**.
 
 For everyone:
 
@@ -118,7 +119,7 @@ npm run build      # static site in dist/
 Code layout:
 
 - `src/sim/`: the model, no browser dependencies. `economy.ts` is the monthly step; `banking.ts` the competing banks, lending and defaults; `config.ts` holds every parameter with defaults; `agents.ts` the agent state; `finances.ts` the government's income, spending and balance; `stats.ts` Gini and Lorenz; `systems.ts` the parts of the model that can be switched off, and how to add one; `scenarios.ts` the ready-made scenarios; `story.ts` the rule-based plain-English narrator; `people.ts` age, children, renting and illness; `shadow.ts` undeclared work, smuggling and inspections; `politics.ts` voters, elections and the two parties; `countries.ts` the countries a world starts with and what users can add; `world.ts` trade, currencies, tariffs and unions; `worldStory.ts` the world-level narrator.
-- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page; `financesView.ts` the government's books.
+- `src/ui/`: the dashboard. `chart.ts` is a small canvas chart library with hover tooltips; `main.ts` wires controls, charts and tables; `help.ts` holds every tooltip text; `tips.ts` the tooltip widget; `tour.ts` the guided tour; `inspector.ts` the zoom-in panel for one firm or household; `worldView.ts` the World page; `financesView.ts` the government's books. `phone.ts` the phone layout: put `data-tab="now|charts|budget|people|change"` on any new part of the page so it lands on a tab.
 - `tests/`: Vitest suites.
 
 ## Deploy to Azure

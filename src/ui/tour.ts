@@ -30,7 +30,14 @@ function markSeen(): void {
 
 let active: (() => void) | null = null;
 
-export function startTour(steps: TourStep[]): void {
+export interface TourHooks {
+  /** Called before each stop, to bring its part of the page on screen. */
+  reveal?: (selector: string) => void;
+  /** Called when the tour is finished or skipped. */
+  done?: () => void;
+}
+
+export function startTour(steps: TourStep[], hooks: TourHooks = {}): void {
   active?.();
   const backdrop = document.createElement("div");
   backdrop.className = "tour-backdrop";
@@ -79,9 +86,13 @@ export function startTour(steps: TourStep[]): void {
     } else if (r.top - pad - margin - c.height > 0) {
       top = r.top - pad - margin - c.height;
       left = r.left;
-    } else {
+    } else if (r.left - pad - margin - c.width > 0) {
       left = r.left - pad - margin - c.width;
       top = r.top;
+    } else {
+      // No room on any side, as on a phone: along the bottom, over the end of it.
+      left = (vw - c.width) / 2;
+      top = vh - c.height - margin;
     }
     card.style.left = `${Math.max(margin, Math.min(left, vw - c.width - margin))}px`;
     card.style.top = `${Math.max(margin, Math.min(top, vh - c.height - margin))}px`;
@@ -102,10 +113,11 @@ export function startTour(steps: TourStep[]): void {
         </span>
       </div>`;
     if (last) card.querySelector<HTMLElement>('[data-act="skip"]')!.hidden = true;
+    if (step.target) hooks.reveal?.(step.target);
     const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
     if (el) {
       const r = el.getBoundingClientRect();
-      if (r.top < 80 || r.bottom > window.innerHeight - 40) el.scrollIntoView({ block: "center" });
+      if (r.top < 80 || r.bottom > window.innerHeight - 40) el.scrollIntoView({ block: r.height > window.innerHeight / 2 ? "start" : "center" });
     }
     requestAnimationFrame(place);
     card.querySelector<HTMLElement>('[data-act="next"]')!.focus();
@@ -120,7 +132,8 @@ export function startTour(steps: TourStep[]): void {
     window.removeEventListener("scroll", place, true);
     document.removeEventListener("keydown", onKey, true);
     active = null;
-    opener?.focus?.();
+    opener?.focus?.({ preventScroll: true });
+    hooks.done?.();
   };
   const go = (delta: number) => {
     const next = index + delta;

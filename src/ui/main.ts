@@ -15,6 +15,7 @@ import { Histogram, LineChart, Scatter, type Series } from "./chart.ts";
 import { addCountryHelp, chartHelp, controlHelp, kpiHelp, shockHelp, sliderHelp, unionHelp } from "./help.ts";
 import { FinancesView } from "./financesView.ts";
 import { Inspector } from "./inspector.ts";
+import { installPhone, isPhone, reveal, showTab, syncTabs } from "./phone.ts";
 import { escapeAttr, installTips, tipIcon } from "./tips.ts";
 import { startTour, tourSeen, type TourStep } from "./tour.ts";
 import { countryColor, WorldView } from "./worldView.ts";
@@ -512,6 +513,10 @@ function renderKpis(): void {
     { label: "Undeclared work", value: pct(avg("undeclaredShare", n - 3, n)), note: `tax dodged ${pct(avg("taxGap", n - 12, n))} of GDP`, system: "shadow" },
     { label: "Approval", value: pct(s.approval, 0), note: approvalNote(), system: "politics" },
   ];
+  // Phones keep these four in sight above the sliders.
+  $("glance").innerHTML = ["GDP growth", "Inflation", "Unemployment", "Debt / GDP"]
+    .map((label) => `<div><span class="kpi-label">${label}</span><b>${tiles.find((t) => t.label === label)!.value}</b></div>`)
+    .join("");
   $("kpis").innerHTML = tiles
     .map((t) => `<div class="kpi"${t.system ? ` data-system="${t.system}"` : ""}><span class="kpi-label">${t.label}${kpiHelp[t.label] ? tipIcon(kpiHelp[t.label], t.label) : ""}</span><span class="kpi-value">${t.value}</span><span class="kpi-note">${t.note}</span></div>`)
     .join("");
@@ -757,6 +762,7 @@ function selected(kind: "firm" | "household", key: number): boolean {
 function renderEvents(): void {
   const list = $("events");
   const recent = economy.events.slice(-12).reverse();
+  $("glance-event").innerHTML = recent.length === 0 ? "Change something, then press Run." : `${shortMonth(recent[0].month)}: ${recent[0].text}`;
   list.innerHTML =
     recent.length === 0
       ? `<li class="muted">Move a slider or trigger a shock, then run the economy and watch what follows.</li>`
@@ -799,12 +805,16 @@ const view = new WorldView($("world-content"), {
   world: () => world,
   open: (i) => {
     selectCountry(i);
+    showTab("now", true);
     window.scrollTo({ top: 0 });
   },
   pct,
   shortMonth,
   partyChip,
 });
+
+/** The country last scrolled to in the bar (-1 for the world). */
+let barShows = 0;
 
 function renderCountryBar(): void {
   const button = (label: string, dot: string, on: boolean, data: string, tip: string) =>
@@ -825,6 +835,14 @@ function renderCountryBar(): void {
         .join("") +
       `<span class="muted">${worldView ? "" : world.countries[selectedCountry].def.about}</span>`,
   );
+  // On a phone the bar is one row that scrolls sideways: keep the chosen one in sight.
+  const chosen = worldView ? -1 : selectedCountry;
+  if (chosen !== barShows) {
+    barShows = chosen;
+    const bar = $("country-bar");
+    const b = bar.querySelector<HTMLElement>('[aria-pressed="true"]')!;
+    bar.scrollLeft = b.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2;
+  }
 }
 
 /** Show one country's own dashboard. Every control then acts on that country. */
@@ -1135,6 +1153,7 @@ function worldReplaced(country: number): void {
 function render(): void {
   $("clock").textContent = monthLabel(world.month);
   document.body.classList.toggle("world-view", worldView);
+  syncTabs(worldView);
   renderCountryBar();
   $("shock-help").textContent = worldView
     ? "Sudden surprises that hit every country at once."
@@ -1215,7 +1234,8 @@ function startScenario(sc: WorldScenario): void {
   worldView = false;
   worldReplaced(0);
   render();
-  $("story").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (isPhone()) showTab("now", true);
+  else $("story").scrollIntoView({ block: "nearest", behavior: "smooth" });
   setRunning(true);
   stopAt = world.month + SCENARIO_RUN;
 }
@@ -1327,7 +1347,8 @@ function attachControlTips(): void {
   });
 }
 
-const tourSteps: Array<TourStep & { system?: SystemId }> = [
+/** `phone` replaces parts of a stop where the phone layout differs. */
+const tourSteps: Array<TourStep & { system?: SystemId; phone?: Partial<TourStep> }> = [
   {
     title: "Welcome to Agora",
     text: "This is a pretend world full of households, firms and rival banks going to work, shopping, borrowing and saving. You change the rules and watch how they react. This tour takes about a minute.",
@@ -1362,6 +1383,10 @@ const tourSteps: Array<TourStep & { system?: SystemId }> = [
     target: ".transport",
     title: "Control time",
     text: "<b>Run</b> plays the economy forward and pauses it again. <b>+1 month</b> and <b>+1 year</b> step forward by hand. <b>Reset</b> starts over. <b>Model</b> switches between Realistic (gentle, closer to real life) and Dramatic (big, fast reactions).",
+    phone: {
+      target: ".transport-main",
+      text: "<b>Run</b> plays the economy forward and pauses it again. <b>+1 month</b> and <b>+1 year</b> step forward by hand. These stay here whichever tab you are on. Speed, <b>Reset</b> and the choice of model are under <b>Settings</b> at the top.",
+    },
   },
   {
     target: "#fiscal-section",
@@ -1382,7 +1407,7 @@ const tourSteps: Array<TourStep & { system?: SystemId }> = [
   {
     target: "#macro-charts",
     title: "Watch it over time",
-    text: "The charts show how the economy changes month by month. Hover over a chart to read exact values.",
+    text: "The charts show how the economy changes month by month. Hover over a chart, or touch it, to read exact values.",
   },
   {
     target: "#zoom-section",
@@ -1392,6 +1417,7 @@ const tourSteps: Array<TourStep & { system?: SystemId }> = [
   {
     title: "You're ready",
     text: "Try the <b>Recession</b> scenario first. You can replay this tour any time from the <b>Tour</b> button at the top.",
+    phone: { text: "Try the <b>Recession</b> scenario first, on the <b>Change</b> tab. You can replay this tour any time from <b>Settings</b>." },
   },
 ];
 
@@ -1399,7 +1425,17 @@ function openTour(): void {
   setRunning(false);
   // Most stops are on a country's page.
   if (worldView) selectCountry(selectedCountry);
-  startTour(tourSteps.filter((s) => !s.system || world.systems[s.system]));
+  startTour(
+    tourSteps.filter((s) => !s.system || world.systems[s.system]).map((s) => (isPhone() ? { ...s, ...s.phone } : s)),
+    {
+      reveal,
+      done: () => {
+        if (!isPhone()) return;
+        reveal("#scenario-section");
+        showTab("now", true);
+      },
+    },
+  );
 }
 
 function pickHouseholds(): void {
@@ -1513,6 +1549,7 @@ function wireZoom(): void {
 
 function boot(): void {
   installTips();
+  installPhone(render);
   installSystemRules();
   buildSystems();
   buildSliders($("fiscal"), fiscal);
